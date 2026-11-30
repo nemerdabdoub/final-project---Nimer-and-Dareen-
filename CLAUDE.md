@@ -24,7 +24,9 @@ Drone: DJI Neo, controlled from the PC by mirroring the DJI Fly app on an Androi
     full comparison table (`M05_data/results/full_comparison_22.11/`), diagnosis + improvements
     (`2_MILESTONES/M05_diagnosis_and_improvements_22.11.md`), demo videos (YOLO11n, on Dareen's laptop), AI log lines (Dareen).
   - **Summary for Gabi:** `4_DOCUMENTS/M05_summary_for_Gabi_23.11.pdf` / `.docx` (5 pages).
-  - **24.11 GPU re-selection (Nimer to confirm): switch to hybrid YOLO11m** — Dareen's (drone) laptop has an RTX 5050 that
+  - **30.11 CONFIRMED by Nimer: flights use YOLO11m** (AUTO_TESTS .bat files `--model yolo11m.pt`; < 15 FPS on battery → 11n).
+    All tasks triaged P0–P3: `2_MILESTONES/TASKS_TRIAGE_30.11.md` (Hebrew: `_HE.md`).
+  - **24.11 GPU re-selection: switch to hybrid YOLO11m** — Dareen's (drone) laptop has an RTX 5050 that
     PyTorch was not using; GPU env `C:\Users\LOREN\venvs\gpu`. 12 detectors (YOLO, RT-DETR, RF-DETR) on 403 frames: YOLO11m
     89.6% frames correct, 1 wrong / 164, 0 false alarms; ~45 FPS on GPU. YOLO11n stays the CPU-only fallback.
     `2_MILESTONES/M05_reselection_GPU_12_detectors_24.11.md`. Trackers: BoT-SORT leads of 6 (`M06_tracker_grid_23.11.md`).

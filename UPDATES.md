@@ -1,5 +1,5 @@
 # Updates log (newest first)
-**LATEST PUSHES:** Nimer 30.11 – Hebrew copy of the task list `2_MILESTONES/TASKS_TRIAGE_30.11_HE.md` · Nimer 30.11 – one triaged task list for both (P0–P3, owners, dates) `2_MILESTONES/TASKS_TRIAGE_30.11.md` · Dareen 26.11 04:00 – twin accuracy sweep + all 6 trackers + YOLO26 vs hand labels (YOLO11m/26m 78–80 % vs 11n 71 %; trackers tied, keep BoT-SORT) · Dareen 26.11 01:25 – twin vs hand labels · Dareen 26.11 01:24 – session handoff note · Nimer 25.11 16:40 – orbit simulator. **Next:** fly AUTO_TESTS on YOLO11m (≥ 80 % FOLLOWING) + film crossing clips (3 people).
+**LATEST PUSHES:** Nimer 30.11 – **YES to YOLO11m**: AUTO_TESTS + SHORT_LOWBATT now `--model yolo11m.pt` · Nimer 30.11 – Hebrew copy of the task list `2_MILESTONES/TASKS_TRIAGE_30.11_HE.md` · Nimer 30.11 – one triaged task list for both (P0–P3, owners, dates) `2_MILESTONES/TASKS_TRIAGE_30.11.md` · Dareen 26.11 04:00 – twin accuracy sweep + all 6 trackers + YOLO26 vs hand labels (YOLO11m/26m 78–80 % vs 11n 71 %; trackers tied, keep BoT-SORT) · Dareen 26.11 01:25 – twin vs hand labels · Dareen 26.11 01:24 – session handoff note · Nimer 25.11 16:40 – orbit simulator. **Next:** fly AUTO_TESTS on YOLO11m (≥ 80 % FOLLOWING) + film crossing clips (3 people).
 
 **>>> DAREEN'S OPEN TASKS - ONE LIST (updated 24.11, 02:30). Tick [x] when done. <<<**
 Model decision now: **M05 delivered 23.11 = hybrid YOLO11n + turban. Proposal 24.11 = hybrid YOLO11m** (final only if Nimer agrees AND field speed holds).
@@ -30,6 +30,10 @@ D. M06 tracking (due 7.12) - task list in `2_MILESTONES/mentor_plan.md`; first s
 
 FYI: Windows power mode on charger was set to "Best performance" (24.11). Mentor coach panel hidden this session (files kept; "open the mentor panel").
 
+
+**Nimer 30.11 (DECISION: YOLO11m for flights):** Nimer confirms YOLO11m (3 checks agree: paired test p = 0.016, twin 78 vs 71 %,
+hold-out 6/7; 18–21 FPS on battery). `AUTO_TESTS.bat` and `AUTO_TESTS_SHORT_LOWBATT.bat` now pass `--model yolo11m.pt`.
+Fallback rule stays: if live FPS on battery < 15 → back to yolo11n. **Dareen: check `yolo11m.pt` is in `1_CODE` on your laptop; which field day by 2.12?**
 
 **Nimer 30.11 (all tasks, triaged):** `2_MILESTONES/TASKS_TRIAGE_30.11.md` — every open item from the notebook, handoff,
 twin note and summary draft in one list: P0 = blocks 7.12 (YOLO11m decision, field day: AUTO_TESTS + crossings + delay ×10,

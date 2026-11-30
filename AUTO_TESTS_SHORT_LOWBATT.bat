@@ -4,5 +4,5 @@ rem Follow stops at 15% drone battery (normal: 30%). If DJI warns or starts land
 rem Esc = stop (hover). FORCE_LAND.bat works any time. Phone in hand.
 cd /d "%~dp01_CODE"
 set DRONE_SIM=
-"C:\Users\LOREN\venvs\gpu\Scripts\python.exe" run_with_adb.py session.py --auto --low-battery 15 --only "FOLLOW TEST,ORBIT TEST"
+"C:\Users\LOREN\venvs\gpu\Scripts\python.exe" run_with_adb.py session.py --auto --model yolo11m.pt --low-battery 15 --only "FOLLOW TEST,ORBIT TEST"
 pause

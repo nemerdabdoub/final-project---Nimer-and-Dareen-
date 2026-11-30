@@ -8,7 +8,7 @@ Tick `[x]` and push. Owner: N = Nimer, D = Dareen, B = both.
 ## P0 — blocks 7.12 (this week)
 | # | task | owner | pass line / output | by |
 |---|---|---|---|---|
-| 1 | **Decide YOLO11m for flights** (3 checks agree: p = 0.016, twin 78 vs 71 %, hold-out 6/7; 18–21 FPS on battery) → `--model yolo11m.pt` in `AUTO_TESTS.bat` | N says yes/no, D edits | one line in UPDATES | today |
+| 1 | [x] **DONE 30.11: Nimer said YES, both .bat files use YOLO11m.** **Decide YOLO11m for flights** (3 checks agree: p = 0.016, twin 78 vs 71 %, hold-out 6/7; 18–21 FPS on battery) → `--model yolo11m.pt` in `AUTO_TESTS.bat` | N says yes/no, D edits | one line in UPDATES | today |
 | 2 | **Field day** — AUTO_TESTS on YOLO11m with clothes learning | B | FOLLOW ≥ 80 % FOLLOWING, 0 wrong-person | ≤ 2.12 |
 | 3 | Same field day: **crossing clips** — 3 people, ≥ 10 crossings, from hover (no red shirt during closed-loop flights) | B | videos in 3_EVIDENCE | ≤ 2.12 |
 | 4 | Same field day: **DELAY TEST ×10 + TURN SPEED** → calibrate the twin | B | delay mean ± sd, yaw rate / stick | ≤ 2.12 |

@@ -150,6 +150,9 @@ as a second characteristic that also gives the distance to the user.
   without a GPU). Source: `2_MILESTONES/M05_engineering_considerations.md`.
 - 22.11 Platform: Crazyflie considered and not chosen (no camera without the AI-deck, 40 g payload, 320×320 greyscale).
 - 22.11 Next ideas for M06: tracking (ByteTrack / BoT-SORT + Kalman), printed ArUco marker (also gives distance).
+- 30.11 **DECISION (Nimer + Dareen): flights use YOLO11m** — three independent checks agree (paired test p = 0.016 on 403 frames,
+  twin vs hand labels 78 vs 71 %, hold-out 6/7 vs 5/7) and it keeps 18–21 FPS live on battery (rule: ≥ 15). Fallback: < 15 FPS → 11n.
+  `AUTO_TESTS.bat` / `AUTO_TESTS_SHORT_LOWBATT.bat` → `--model yolo11m.pt`.
 
 ## 5. Demos and visuals we can show
 - 12.11 flight video of the six moves (M03).
