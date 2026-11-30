@@ -1,0 +1,2 @@
+Nimer 30.11
+YES - use YOLO11m in the flights. I already added --model yolo11m.pt to AUTO_TESTS.bat and AUTO_TESTS_SHORT_LOWBATT.bat (pushed). Please check yolo11m.pt is in 1_CODE on your laptop before the field day. Pass line: FOLLOW >= 80% FOLLOWING, 0 wrong person; if live FPS on battery drops below 15, go back to yolo11n. All tasks (EN + Hebrew): 2_MILESTONES/TASKS_TRIAGE_30.11.md / _HE.md. Next: field day by 2.12 - which day works for you?
