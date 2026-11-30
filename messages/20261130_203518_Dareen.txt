@@ -1,0 +1,2 @@
+Dareen 30.11 20:35
+Field day = Wednesday 2.12, as we agreed. Plan for the day: AUTO_TESTS on YOLO11m (FOLLOW >= 80% FOLLOWING, 0 wrong person; back to 11n if < 15 FPS on battery) + crossing clips (3 people, >= 10 crossings, no red shirt near the closed-loop flights) + DELAY TEST x10 + TURN SPEED. yolo11m.pt is in 1_CODE on my laptop. Charge all batteries before.
