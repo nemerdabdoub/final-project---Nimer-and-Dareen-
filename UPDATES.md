@@ -1,5 +1,5 @@
 # Updates log (newest first)
-**LATEST PUSHES:** Nimer 30.11 – one triaged task list for both (P0–P3, owners, dates) `2_MILESTONES/TASKS_TRIAGE_30.11.md` · Dareen 26.11 04:00 – twin accuracy sweep + all 6 trackers + YOLO26 vs hand labels (YOLO11m/26m 78–80 % vs 11n 71 %; trackers tied, keep BoT-SORT) · Dareen 26.11 01:25 – twin vs hand labels · Dareen 26.11 01:24 – session handoff note · Nimer 25.11 16:40 – orbit simulator. **Next:** fly AUTO_TESTS on YOLO11m (≥ 80 % FOLLOWING) + film crossing clips (3 people).
+**LATEST PUSHES:** Nimer 30.11 – Hebrew copy of the task list `2_MILESTONES/TASKS_TRIAGE_30.11_HE.md` · Nimer 30.11 – one triaged task list for both (P0–P3, owners, dates) `2_MILESTONES/TASKS_TRIAGE_30.11.md` · Dareen 26.11 04:00 – twin accuracy sweep + all 6 trackers + YOLO26 vs hand labels (YOLO11m/26m 78–80 % vs 11n 71 %; trackers tied, keep BoT-SORT) · Dareen 26.11 01:25 – twin vs hand labels · Dareen 26.11 01:24 – session handoff note · Nimer 25.11 16:40 – orbit simulator. **Next:** fly AUTO_TESTS on YOLO11m (≥ 80 % FOLLOWING) + film crossing clips (3 people).
 
 **>>> DAREEN'S OPEN TASKS - ONE LIST (updated 24.11, 02:30). Tick [x] when done. <<<**
 Model decision now: **M05 delivered 23.11 = hybrid YOLO11n + turban. Proposal 24.11 = hybrid YOLO11m** (final only if Nimer agrees AND field speed holds).
