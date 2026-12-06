@@ -135,6 +135,8 @@ as a second characteristic that also gives the distance to the user.
 
 - 6.12: losses + recovery in real flights (25.11): short losses recover in 0.2–0.5 s; best unbroken 25 s (60 s not met yet); one 23 s loss = user left the picture. `M05_data/results/m06_loss_recovery_06.12/flight_table.md`
 
+- 6.12: the longest offline loss (5 s, 60 s clip) = user walked out of the picture; the other person in view was correctly not picked (0 false picks). Frames `M05_data/results/m06_loss_recovery_06.12/gap_161951_19-25s.jpg` (good slide).
+
 ## 4. Method and decisions (the "why")
 - 22.11 M05 data: 4 clips from 20.11 (3 with the actor in a purple-red turban, 1 without, for false alarms), about
   1 frame/s, 152 frames, classes `user` and `person`, brightness 1.0 and 0.35 (low-light stand-in).
