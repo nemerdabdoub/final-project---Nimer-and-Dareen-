@@ -159,6 +159,7 @@ as a second characteristic that also gives the distance to the user.
   `AUTO_TESTS.bat` / `AUTO_TESTS_SHORT_LOWBATT.bat` → `--model yolo11m.pt`.
 
 ## 5. Demos and visuals we can show
+- 6.12: demo choice after checking all videos: `live_20261125_162446_follow.mp4` (outdoor follow, 30 s) + auto run 184201 (1:05–1:35); simulator runs not shown as flights. `2_MILESTONES/M06_video_check_06.12.md`
 - 12.11 flight video of the six moves (M03).
 - 22.11 `3_EVIDENCE/m05_user_detection/M05_frames.mp4` and `M05_frames_suggested_boxes.mp4` (152 frames, 76 s, boxes drawn).
 - 22.11 Two comparison screenshots: colour only picks a purple-red sofa, YOLO + colour picks the actor.
