@@ -1,4 +1,4 @@
-# Tracking milestone (due 7.12.26) — one-page summary, DRAFT (26.11)
+# Tracking milestone (due 7.12.26) — one-page summary, DRAFT (updated 6.12)
 
 **Question (approved work plan):** keep THE user identified and followed — user detection (colour marker vs YOLO), tracking
 with a Kalman-based tracker, a distance controller, tracker comparison on labelled clips, YOLOE check for strollers/scooters.
@@ -17,18 +17,22 @@ with a Kalman-based tracker, a distance controller, tracker comparison on labell
 | Twin on the crossing clip (session 1, red shirt) | followed 62.7 % → 64.7 % with clothes learning (people in view only 68 %) — small gain; the twin cannot yet say WHO was followed (needs labels) | `twin_25.11/` |
 | Twin vs hand labels (26.11) | right when in view: 11n 71 %, **11m 78 %**, 26m 80 %; hold-out 6/7 (11m); 0 false picks / 239; 6 trackers tied 73–78 %, BoT-SORT fewest wrong | `M06_twin_accuracy_and_trackers_26.11.md` |
 | YOLOE / YOLO-World | not usable as is for strollers/scooters (boxed bikes as "stroller") → train later | `M05_newclips_bikes_openvocab_22.11.md` |
+| **Losses + recovery time (plan line)** | recorded 60 s walk, BoT-SORT: user known 83.6 %, 9 losses, recovery median 0.08 s / mean 0.73 s / max 5.04 s, 1 loss ≥ 2 s; 6 trackers within 1–3 losses | `m06_loss_recovery_06.12/`, `1_CODE/m06_loss_recovery.py` |
+| User-identity F1 (single-identity analogue of IDF1) | session 1: BoT-SORT 86.5 %, others 83–85 %; hold-out 92.3 % (YOLO11m); differences = 1–2 frames | `M06_plan_trace_and_tracker_metrics_06.12.md` §3 |
 
-## Pass lines vs status
-| pass line | status |
+## Pass lines vs the approved work plan (note 3 of the plan: targets are suggestions; a missed target is reported and agreed with the supervisor)
+| plan line / pass line | status |
 |---|---|
-| user kept ≥ 90 % of frames | twin 82.6 % with clothes learning (flight: 33–55 % before the fix) → **not yet** |
-| ≤ 1 ID swap in 10 crossings | needs labelled crossing clips → **open** |
-| 0 wrong-person follows | session 1: red shirt never USER with the guarded switch → **so far yes** (1 clip) |
-| 60 s continuous | `walk_60s` clip recorded; follow run 60 s flown → **partly** |
-| ≥ 10 FPS long run | ~19 FPS live → **yes** |
+| Plan: continuous tracking 60 s, losses + recovery time documented | **done offline** (60 s clip, table above); in-flight logs to add |
+| Plan: tracking-methods comparison table | **done** (6 trackers, 2 clips + hand-label twin); StrongSORT not in Ultralytics (stated) |
+| Plan: HOTA / IDF1 | **open**: labels have one identity (user), no person IDs → user-identity F1 given instead; TrackEval needs CVAT crossing labels |
+| Plan req. 1: user identified ≥ 90 % (lab) | detected 99 %, identified 73 % (turban) → twin 82.6 % with clothes learning (flight 33–55 % before the fix) → **not yet** |
+| Plan req. 3: ≥ 10 FPS | 18–21 FPS live on battery → **yes** |
+| Our own stricter line: ≤ 1 ID swap in 10 crossings | needs labelled crossing clips → **open** |
+| Our own stricter line: 0 wrong-person follows | session 1: red shirt never USER with the guarded switch → **so far yes** (1 clip) |
 
-## Still to do before 7.12 (Nimer abroad from 12.12)
-1. Fly AUTO_TESTS with clothes learning → confirm the 82 % in flight.
-2. Crossing clips (3 people) → label in CVAT → ID swaps, IDF1/HOTA (TrackEval), tracker comparison (work plan).
-3. DELAY TEST ×10 + TURN SPEED TEST → calibrate the twin.
-4. Final one-page version + demo video + questions for Gabi.
+## Still to do (Nimer abroad from 12.12)
+1. Run `m06_loss_recovery.py` on the 25.11 flight logs → losses / recovery in flight.
+2. Fly AUTO_TESTS (YOLO11m + clothes learning) → confirm the 82 % in flight; delay test ×10 + turn-speed test → calibrate the twin.
+3. Crossing clips (3 people) → CVAT labels → ID swaps, TrackEval HOTA / IDF1, ReID on/off.
+4. Demo video + questions for Gabi (next plan milestone: target detection + RRT* in simulation by 21.12, integration by 11.1).

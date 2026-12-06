@@ -1,0 +1,13 @@
+file,duration_s,known_%,first_find_s,losses,not_recovered,lost_ge2s,recovery_mean_s,recovery_median_s,recovery_max_s,longest_continuous_s
+161825_recording_test30_botsort_frames.csv,30.1,61.4,11.6,0,0,0,,,,18.5
+161825_recording_test30_bytetrack_frames.csv,30.1,61.4,11.6,0,0,0,,,,18.5
+161825_recording_test30_deepocsort_frames.csv,30.1,61.4,11.6,0,0,0,,,,18.5
+161825_recording_test30_fasttrack_frames.csv,30.1,61.4,11.6,0,0,0,,,,18.5
+161825_recording_test30_ocsort_frames.csv,30.1,61.4,11.6,0,0,0,,,,18.5
+161825_recording_test30_tracktrack_frames.csv,30.1,61.2,11.68,0,0,0,,,,18.4
+161951_recording_test60_botsort_frames.csv,60.1,83.6,3.28,9,0,1,0.73,0.08,5.04,9.9
+161951_recording_test60_bytetrack_frames.csv,60.1,82.2,3.84,12,0,1,0.57,0.08,5.36,14.5
+161951_recording_test60_deepocsort_frames.csv,60.1,82.8,3.84,10,0,1,0.65,0.08,5.12,14.5
+161951_recording_test60_fasttrack_frames.csv,60.1,82.3,3.84,12,0,1,0.57,0.08,5.36,14.5
+161951_recording_test60_ocsort_frames.csv,60.1,82.7,3.84,10,0,1,0.66,0.12,5.12,14.5
+161951_recording_test60_tracktrack_frames.csv,60.1,82.7,3.28,11,0,1,0.65,0.08,5.12,9.9
