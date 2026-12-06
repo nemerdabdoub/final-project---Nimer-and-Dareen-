@@ -133,7 +133,7 @@ as a second characteristic that also gives the distance to the user.
 
 - 26.11: digital twin vs hand labels — right % when the user is in view: YOLO11n 71 %, YOLO11m 78 %, YOLO26m 80 % (hold-out 5/7 vs 6/7), 0 false picks / 239; 6 trackers tied (73–78 %), BoT-SORT kept (fewest wrong). `2_MILESTONES/M06_twin_accuracy_and_trackers_26.11.md`
 
-- 6.12: losses + recovery in real flights (25.11): short losses recover in 0.2–0.5 s; best unbroken 25 s (60 s not met yet); one 23 s loss = user left the picture. `M05_data/results/m06_loss_recovery_06.12/flight_table.md`
+- 6.12: losses + recovery in real flights (25.11): short losses recover in 0.2–0.5 s; best unbroken 25 s (60 s not met yet); one 23 s loss = user centred in view but NOT recognised (turban 0.00 indoors; corrected after checking the video, `auto_follow_every5s.jpg`). `M05_data/results/m06_loss_recovery_06.12/flight_table.md`
 
 - 6.12: the longest offline loss (5 s, 60 s clip) = user walked out of the picture; the other person in view was correctly not picked (0 false picks). Frames `M05_data/results/m06_loss_recovery_06.12/gap_161951_19-25s.jpg` (good slide).
 

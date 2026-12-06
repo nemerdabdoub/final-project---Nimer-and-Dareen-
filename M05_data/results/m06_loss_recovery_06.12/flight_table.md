@@ -14,8 +14,6 @@ YOLO11n, max yaw 0.2, no clothes learning (both added later).
 | **auto run, FOLLOW test** | 60.0 | **58.2 %** | 0.7 | 1 | 0 | **23.4** | **24.9** |
 | auto run, SIDE test | 40.0 | 32.6 % | 5.3 | 3 | 1 | 0.3 / 0.4 | 14.4 |
 
-**Reading.** Short losses recover fast (0.2–0.5 s), but one loss in the FOLLOW test lasted 23 s → the user left the
-picture and the slow search turn (max yaw 0.2, ~0.5 s delay) did not bring him back. Longest unbroken = 25 s < 60 s
-pass line → **60 s continuous not met yet**. Fixes already coded since: max yaw 0.3 + search turn, clothes learning,
-YOLO11m — to be flown. 11 other logs show 0 % (drone still on the ground / DJI Fly not on camera view / dry runs, see
+**Reading.** Short losses recover fast (0.2–0.5 s), but one loss in the FOLLOW test lasted 23 s. **Corrected 6.12 after checking the video (`auto_follow_every5s.jpg`):** the user did NOT leave the picture - he stood centred in front of the drone, turban on, but the turban score was 0.00 under the indoor lamps and his track ID had changed (24 -> new), so nothing re-confirmed him -> LOST, hover. **Cause = recognition, not turning** (= the twin's finding). Longest unbroken = 25 s < 60 s
+pass line → **60 s continuous not met yet**. Fix that targets this: clothes learning after take-off (+ YOLO11m) - coded, to be flown. 11 other logs show 0 % (drone still on the ground / DJI Fly not on camera view / dry runs, see
 field-day lessons 1–2) and are excluded; raw table of all 24 logs: `all_logs_raw_table.md`.
