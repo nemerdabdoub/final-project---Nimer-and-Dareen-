@@ -1,0 +1,34 @@
+# Tracking (7.12): why the follow broke indoors and the fix (Dareen, 7.12)
+
+**Problem (25.11 auto run, indoor):** the drone FOLLOWED Nimer only ~30-55 % of the time although he was in view.
+**Cause found in the code (`1_CODE/m06_follow.py`, class `Follower`):** the drone follows a tracker NUMBER (track ID), and
+1. when the tracker gave the same person a new number, ONLY the turban could hand the lock to it -> indoors (lamps,
+   turban score 0.00-0.4) he was never taken back;
+2. after 10 s without the turban the state went to UNSURE (= hover) even when he was the only person and kept the same number.
+
+## The fix (3 rules, each with its guard)
+| rule | what | guard against the wrong person |
+|---|---|---|
+| A re-lock by position | her number vanished < 1 s ago and a NEW number appears where she was (centre within 0.75 box widths, height +-50 %) -> take it | only NEW numbers; a stranger already tracked is never taken |
+| A2 old number back | the tracker flickers (her old number returns) -> go back to it | only her own earlier numbers; forgotten after a real switch |
+| C re-confirm only with others | the 10 s turban re-confirm applies only when another person is in view | an ID swap needs a second person; then the old rule applies |
+Old behaviour kept for comparison: `--no-relock` (twin) / `Follower(relock=False)`.
+
+## Measured in the digital twin (YOLO11m + clothes, BoT-SORT; same frames, old vs new)
+| clip | old | new | wrong person / false picks |
+|---|---|---|---|
+| **25.11 indoor auto run (184201, the failing case)** | FOLLOWING 29.4 % | **44.4 %** | only one person ever in view -> cannot pick a wrong one |
+| session 1 outdoor, red shirt, 151 hand-labelled frames | 78 % right in view | 78 % (same) | 1 wrong, 0 false / 98 (same) |
+| session 2 hold-out, 148 labelled | 6/7 right | 6/7 (same) | 0 false / 141 |
+| 60 s walk (164955) | 15.1 % | 15.1 % (same) | - |
+Timeline (`M05_data/results/relock_07.12/autorun_timeline_*.txt`): old rules hover in UNSURE 10.4-37.8 s with him alone and
+tracked; new rules follow 0-42 s without a break (fix C). The 2 re-locks were 1-frame tracker flickers, fix A2 returned to the old number.
+First version (A without A2) made it WORSE (29 -> 11 %): it jumped to a flicker number and ignored the real one -> found in the
+timeline and fixed. (Reported because a failed first try is part of the method.)
+
+## Honest limits
+- Twin on a flight video (the drone already moved; overlays in the picture) -> compare old vs new only, not an exact flight %.
+- The remaining losses (42-54 s, 78-110 s) = nobody detected in view, not the logic.
+- Risk of fix A/C: a stranger stepping into her exact place within 1 s while she leaves. Not in our clips -> **crossing clips**
+  (3 people) on the next field day must show 0 wrong-person frames; pass line FOLLOW >= 80 %, 0 wrong person.
+- `session.py` (AUTO_TESTS) uses the same Follower -> the next flight flies the fix automatically.

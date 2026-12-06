@@ -137,6 +137,8 @@ as a second characteristic that also gives the distance to the user.
 
 - 6.12: the longest offline loss (5 s, 60 s clip) = user walked out of the picture; the other person in view was correctly not picked (0 false picks). Frames `M05_data/results/m06_loss_recovery_06.12/gap_161951_19-25s.jpg` (good slide).
 
+- 7.12: follow fix — re-lock by position + re-confirm only when others are in view; twin indoor auto run FOLLOWING 29 → 44 %, outdoor unchanged, 0 false picks (`M06_follow_fix_relock_07.12.md`).
+
 ## 4. Method and decisions (the "why")
 - 22.11 M05 data: 4 clips from 20.11 (3 with the actor in a purple-red turban, 1 without, for false alarms), about
   1 frame/s, 152 frames, classes `user` and `person`, brightness 1.0 and 0.35 (low-light stand-in).
@@ -195,6 +197,8 @@ as a second characteristic that also gives the distance to the user.
 - 25.11 No automatic emergency landing (only the thumb on the phone) → **FORCE LAND**: `/force_land` / `FORCE_LAND.bat` makes every running script release the sticks and run the checked 2-step landing; sim test 0 stick commands after the order (real-drone table test open).
 - 25.11 Backlight can't be fixed from a clip simulator (no sideways moves) → top-down **orbit simulator** `m07_orbit_sim.py`: orbit radius error 0.05 m, user centred ±1°, sun-fix from backlit in ~15 s (sim, V_MAX assumed).
 - 25.11 Live enrolment test: with a window behind the user the turban looked black and the user was never picked (score 0.3-0.48, no false pick); with light on her face + camera higher: FOLLOWING 100%, USER ~0.9. Rule: sun behind the drone, view from slightly above.
+
+- 7.12: indoor follow failures traced to one too-strict rule in `Follower` (only the turban could take back a new tracker number); first fix made it worse (11 %), timeline showed why, fixed.
 
 ## 7. Teamwork and tools
 - Shared GitHub repo; a GitHub action @mentions the partner on every push; `UPDATES.md` log; a live "Project updates"

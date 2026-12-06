@@ -51,6 +51,14 @@ HEAD_DEFAULT = 0.20     # head area = top 20% of the box (anatomy: head ~1/8 of 
 START_FRAMES = 2        # turban on the same ID this many frames in a row -> first lock
 LOST_AFTER = 2.0        # s without the user -> LOST
 MAX_NO_TURBAN = 10.0    # s of tracking without seeing the turban -> UNSURE (needs a re-confirm)
+# RE-LOCK BY POSITION (fix A, 7.12): the tracker sometimes gives the SAME person a NEW ID (turn, half hidden, drone turn).
+# Before, only the turban could hand the lock to the new ID -> indoors (turban 0.00 under lamps) the user stood centred and was
+# never taken back (23 s loss, 25.11 auto run). Now: our ID vanished < RELOCK_S ago AND a NEW ID (first seen < RELOCK_S ago)
+# appears where she was (centre within RELOCK_DIST of her last box width, similar height) -> it is her, take the new ID.
+# A stranger who was already tracked nearby is never taken this way (not a new ID).
+RELOCK_S = 1.0
+RELOCK_DIST = 0.75
+RELOCK_H = 0.5          # new box height within +-50% of her last box height
 # controller
 X_DEAD = 0.15           # |x error| below this -> no yaw
 K_YAW = 0.6             # yaw stick per unit x error (x error -1..1)
@@ -76,18 +84,39 @@ def clip(v, m):
 class Follower:
     """Sticky-ID user choice + safety state. Feed it boxes, ids and the turban pick of one frame."""
 
-    def __init__(self, guarded=True):
+    def __init__(self, guarded=True, relock=True):
         self.user_id, self.cand, self.cand_n, self.cand_since = None, None, 0, None
         self.last_seen = self.last_turban = None
-        self.switches = self.blocked = 0
-        self.guarded = guarded
+        self.switches = self.blocked = self.relocks = 0
+        self.guarded, self.relock = guarded, relock
         self.ema = {}                                   # smoothed user score per track ID
+        self.first_seen = {}                            # track ID -> time it first appeared
+        self.last_box = None                            # user's last box (for re-lock by position)
+        self.aliases = set()                            # all tracker numbers she has had since the last real switch
+
+    def _relock(self, t, boxes, ids):
+        """fix A: our ID is gone; a NEW ID where she just was = the same person with a new tracker number"""
+        if not self.relock or self.last_box is None or self.last_seen is None or t - self.last_seen > RELOCK_S:
+            return None
+        lx, ly = (self.last_box[0] + self.last_box[2]) / 2, (self.last_box[1] + self.last_box[3]) / 2
+        lw, lh = max(1, self.last_box[2] - self.last_box[0]), max(1, self.last_box[3] - self.last_box[1])
+        best, bd = None, None
+        for b, tid in zip(boxes, ids):
+            if tid is None or tid == self.user_id or t - self.first_seen.get(tid, t) > RELOCK_S:
+                continue                                # only NEW IDs (a stranger tracked for a while is never taken)
+            d = np.hypot((b[0] + b[2]) / 2 - lx, (b[1] + b[3]) / 2 - ly) / lw
+            if d <= RELOCK_DIST and abs((b[3] - b[1]) / lh - 1) <= RELOCK_H and (bd is None or d < bd):
+                best, bd = tid, d
+        return best
 
     def update(self, t, boxes, ids, colour_box, scores=None):
         if scores is not None:
             for tid, sc in zip(ids, scores):
                 if tid is not None:
                     self.ema[tid] = 0.7 * self.ema.get(tid, sc) + 0.3 * sc
+        for tid in ids:
+            if tid is not None:
+                self.first_seen.setdefault(tid, t)
         turban_id = None
         if colour_box is not None and boxes:
             k = max(range(len(boxes)), key=lambda j: m05.iou(boxes[j], colour_box))
@@ -113,13 +142,28 @@ class Follower:
             if ok:
                 if self.user_id is not None:
                     self.switches += 1
-                self.user_id, self.cand, self.cand_n, self.cand_since, self.last_turban = turban_id, None, 0, None, t
+                self.aliases = set()                    # a real switch to another person: forget the old numbers
+                self.user_id,self.cand, self.cand_n, self.cand_since, self.last_turban = turban_id, None, 0, None, t
         else:
             self.cand, self.cand_n, self.cand_since = None, 0, None
+        if self.user_id is not None and self.user_id not in ids:
+            back = [tid for tid in ids if tid in self.aliases]     # one of her earlier numbers came back (tracker flicker)
+            if self.relock and back:
+                self.user_id = back[0]
+            else:
+                new = self._relock(t, boxes, ids)
+                if new is not None:
+                    self.user_id = new
+                    self.relocks += 1
+        if self.user_id is not None:
+            self.aliases.add(self.user_id)
         box = boxes[ids.index(self.user_id)] if self.user_id is not None and self.user_id in ids else None
         if box is not None:
-            self.last_seen = t
-            if self.last_turban is not None and t - self.last_turban > MAX_NO_TURBAN:
+            self.last_seen, self.last_box = t, box
+            others = sum(1 for tid in ids if tid != self.user_id)
+            # fix C (7.12): the re-confirm rule only matters when someone else is in view (a tracker ID swap needs a second
+            # person). Alone + same track = still her -> keep following (25.11 auto run: 27 s hover with her alone, score 0.42).
+            if self.last_turban is not None and t - self.last_turban > MAX_NO_TURBAN and (others or not self.relock):
                 return box, "UNSURE"
             return box, "FOLLOWING"
         if self.last_seen is None or t - self.last_seen >= LOST_AFTER:

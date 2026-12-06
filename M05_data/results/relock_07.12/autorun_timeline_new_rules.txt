@@ -1,0 +1,26 @@
+  t=   0.0 FOLLOWING user=1 ids=[1] sc=[0.5] colour_pick=yes
+  t=  42.1 UNSURE    user=1 ids=[] sc=[] colour_pick=no
+  t=  42.2 FOLLOWING user=1 ids=[1] sc=[0.2] colour_pick=no
+  t=  42.4 UNSURE    user=1 ids=[] sc=[] colour_pick=no
+  t=  42.5 FOLLOWING user=1 ids=[1] sc=[0.21] colour_pick=no
+  t=  42.6 UNSURE    user=1 ids=[] sc=[] colour_pick=no
+  t=  44.5 LOST      user=1 ids=[] sc=[] colour_pick=no
+  t=  54.6 FOLLOWING user=4 ids=[4] sc=[0.65] colour_pick=yes
+  t=  59.4 UNSURE    user=4 ids=[] sc=[] colour_pick=no
+RELOCK t=60.2 4->6 box=[14, 10, 225, 350] ids=[6] scores=[0.22]
+  t=  60.2 FOLLOWING user=6 ids=[6] sc=[0.22] colour_pick=no
+  t=  60.4 UNSURE    user=6 ids=[] sc=[] colour_pick=no
+  t=  60.5 FOLLOWING user=4 ids=[4] sc=[0.26] colour_pick=no
+  t=  64.3 UNSURE    user=4 ids=[] sc=[] colour_pick=no
+  t=  64.9 FOLLOWING user=4 ids=[4] sc=[0.16] colour_pick=no
+  t=  65.3 UNSURE    user=4 ids=[] sc=[] colour_pick=no
+  t=  65.4 FOLLOWING user=4 ids=[4] sc=[0.16] colour_pick=no
+  t=  77.3 UNSURE    user=4 ids=[] sc=[] colour_pick=no
+RELOCK t=77.7 4->23 box=[1028, 144, 1075, 546] ids=[23] scores=[0.17]
+  t=  77.7 FOLLOWING user=23 ids=[23] sc=[0.17] colour_pick=no
+  t=  77.8 UNSURE    user=23 ids=[] sc=[] colour_pick=no
+  t=  79.7 LOST      user=23 ids=[] sc=[] colour_pick=no
+  t= 110.0 FOLLOWING user=51 ids=[51] sc=[0.6] colour_pick=yes
+  t= 128.2 UNSURE    user=51 ids=[] sc=[] colour_pick=no
+  t= 130.1 LOST      user=51 ids=[] sc=[] colour_pick=no
+{'following_%': 44.4, 'mean_off_centre': 0.241, 'people_in_view_%': 77.3, 'yaw_flips_per_min': 4.6, 'turned_deg': -211.0, 'lock_changes': 5, 'relocks': 2, 'frames': 2300, '_W': 1080}

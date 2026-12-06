@@ -17,6 +17,7 @@ Score per run: % of frames FOLLOWING (user locked), mean |off-centre|, oscillati
   python twin.py --video ... --sweep          (tries several settings, prints a table, saves twin_results.csv)
   python twin.py --video ... --labels ..\\M05_data\\test_22.11\\labels --seconds 0 --sweep-acc   (accuracy sweep, 26.11)
   python twin.py --video ... --labels ... --seconds 0 --colour --sweep-trackers   (all 6 trackers vs hand labels)
+  python twin.py --video ... --labels ... --seconds 0 --colour --model yolo11m.pt --sweep-relock   (fix A old vs new, 7.12)
   options: --model yolo11m.pt  --imgsz 800  --turban wide  --clothes-thr 0.40  --colour
   options: --k-yaw 0.6  --predict  --no-search  --side  --delay 0.5  --yaw-rate 90  --tau 0.3  --seconds 60  --show
 Limits (honest): people in the clip do not react to the drone; sideways / forward motion is only approximated; numbers
@@ -87,7 +88,7 @@ def run(video, model, s):
     m05.HEAD_PART = F.HEAD_DEFAULT
     m05.TURBAN_HSV = TURBAN_RANGES[s.get("turban", "default")]
     thr = s.get("clothes_thr", 0.45)
-    fol = F.Follower()
+    fol = F.Follower(relock=s.get("relock", True))
     ctl = F.Controller(s["max_yaw"], False, s["predict"], s["delay"], s["yaw_rate"], use_side=s["side"])
     model.predictor = None                            # fresh tracker per run
     i, n, foll, inview, sum_x, flips, last_sign = 0, 0, 0, 0, 0.0, 0, 0
@@ -156,7 +157,7 @@ def run(video, model, s):
     mins = max(1e-6, n * dt / 60)
     return {"following_%": round(100 * foll / max(1, n), 1), "mean_off_centre": round(sum_x / max(1, foll), 3),
             "people_in_view_%": round(100 * inview / max(1, n), 1), "yaw_flips_per_min": round(flips / mins, 1),
-            "turned_deg": round(neo.heading, 0), "lock_changes": lock_changes, "frames": n, "_log": log, "_W": W}
+            "turned_deg": round(neo.heading, 0), "lock_changes": lock_changes, "relocks": fol.relocks, "frames": n, "_log": log, "_W": W}
 
 
 def check_labels(log, W, video, labels):
@@ -216,6 +217,8 @@ def main():
     ap.add_argument("--sweep-acc", action="store_true", help="accuracy sweep: model, picture size, turban range, clothes threshold")
     ap.add_argument("--tracker", default="botsort", help="botsort bytetrack ocsort deepocsort fasttrack tracktrack")
     ap.add_argument("--sweep-trackers", action="store_true", help="all 6 Ultralytics trackers with the other settings fixed")
+    ap.add_argument("--no-relock", action="store_true", help="old rule: only the turban can take a new tracker ID")
+    ap.add_argument("--sweep-relock", action="store_true", help="fix A old vs new (7.12): relock off / on")
     ap.add_argument("--out", default="", help="CSV name in 3_EVIDENCE/twin")
     ap.add_argument("--labels", default="", help="hand-label folder (YOLO txt) -> count right / wrong person")
     ap.add_argument("--show", action="store_true")
@@ -224,6 +227,7 @@ def main():
     base = {k: getattr(a, k) for k in ("max_yaw", "k_yaw", "predict", "no_search", "side", "delay", "yaw_rate", "tau",
                                          "rate_hz", "seconds", "battery", "drain", "show", "start", "colour",
                                          "imgsz", "turban", "clothes_thr", "model", "tracker")}
+    base["relock"] = not a.no_relock
     tries = [base]
     if a.sweep:
         tries = []
@@ -241,6 +245,8 @@ def main():
         tries += [dict(b, colour=True, clothes_thr=t) for t in (0.40, 0.50)]
         tries += [dict(b, colour=True, turban="wide"), dict(b, colour=True, imgsz=800)]
         tries += [dict(b, colour=True, model="yolo11m.pt"), dict(b, colour=False, model="yolo11m.pt")]
+    if a.sweep_relock:
+        tries = [dict(base, show=False, relock=False), dict(base, show=False, relock=True)]
     OUT.mkdir(parents=True, exist_ok=True)
     rows = []
     for s in tries:
@@ -248,7 +254,7 @@ def main():
         sc = run(a.video, model, s)
         row = {"tracker": s["tracker"], "model": s["model"], "imgsz": s["imgsz"], "turban": s["turban"], "clothes_thr": s["clothes_thr"],
                "max_yaw": s["max_yaw"], "k_yaw": s["k_yaw"], "search": not s["no_search"], "predict": s["predict"],
-               "side": s["side"], "colour": s.get("colour", False), **sc}
+               "side": s["side"], "colour": s.get("colour", False), "relock": s.get("relock", True), **sc}
         log, Wd = row.pop("_log"), row.pop("_W")
         if a.labels:
             row.update(check_labels(log, Wd, a.video, a.labels))

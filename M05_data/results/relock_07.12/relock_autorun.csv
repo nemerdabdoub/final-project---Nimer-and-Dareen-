@@ -1,0 +1,3 @@
+tracker,model,imgsz,turban,clothes_thr,max_yaw,k_yaw,search,predict,side,colour,relock,following_%,mean_off_centre,people_in_view_%,yaw_flips_per_min,turned_deg,lock_changes,relocks,frames
+botsort,yolo11m.pt,640,default,0.45,0.3,0.6,True,False,False,True,False,29.4,0.294,77.3,3.3,-217.0,2,0,2300
+botsort,yolo11m.pt,640,default,0.45,0.3,0.6,True,False,False,True,True,10.9,0.177,71.0,0.7,-189.0,2,1,2300
