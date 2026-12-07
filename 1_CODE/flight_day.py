@@ -34,28 +34,46 @@ STEPS = [
      "Answer the questions in the window: watch the camera angle scale, then pull the phone cable for 3 s when it says NOW.",
      "-", "-", "nothing", "tilt goes to -16 and back; VIDEO FROZEN within about 1 s",
      ["run_with_adb.py", "ground_checks.py"], ["Camera tilt PASS? (y/n)", "Seconds until VIDEO FROZEN (number or -)"]),
-    ("runA", "3. RUN A - the flight version as it is today", "battery 1",
+    ("ladder", "3. GABI'S LADDER - stand still 1 min, then single steps (INDOORS, no wind)", "battery 1",
+     "Phone in hand. Drone takes off BY ITSELF (10 s countdown), runs STAND TEST (60 s) then STEP TEST (~100 s), lands by itself.",
+     "Turban on, 4 m in front of the drone, facing it. STAND: do not move 1 min. STEP: on each beep ONE step "
+     "(away x3, right x3, left x3), then stand still. " + CARD,
+     "SIDE CAMERA: one helper films the WHOLE test with a phone from the side, 5 m away, drone + user both in the picture "
+     "(phone on a tripod / chair if nobody is free). Start filming before the countdown ends.",
+     "automatically: drone video + CLEAN video + CSV; side video by the helper's phone",
+     "hover still (sticks busy <= 10 %, drift <= 5 %); every step settles <= 3 s, overshoot <= 15 %",
+     ["run_with_adb.py", "session.py", "--auto", "--model", "yolo11m.pt", "--only", "STAND TEST,STEP TEST"],
+     ["Did it run to the landing? (y/n)", "Side video filmed? (y/n)", "Did the drone wobble by eye? (no / a bit / a lot)"]),
+    ("above_hand", "4. FROM ABOVE BY HAND - no flying (Gabi: hold it high and walk around the room)", "-",
+     "Drone ON, propellers NOT spinning (do not take off). Laptop only WATCHES (--dry: sends nothing). Esc = end.",
+     "Turban on. Walk slowly around the room for 1 min, turn your back twice, then stand under the drone.",
+     "One helper holds the drone HIGH (standing on a chair or arm up, ~2.5 m), camera pointing down at the user; "
+     "a second person walks past once.",
+     "automatically: video + CLEAN video + CSV (how the user looks from above)", "user found and kept from above",
+     ["run_with_adb.py", "m06_follow.py", "--live", "--dry", "--colour", "--model", "yolo11m.pt"],
+     ["User kept from above? (mostly / sometimes / no)", "Anything odd? (short text or Enter)"]),
+    ("runA", "5. RUN A - the flight version as it is today", "battery 1 (change if below 50 %)",
      "Stand behind the laptop, phone in hand. The drone takes off BY ITSELF after a 10 s countdown and lands by itself.",
      "Turban on, 4 m in front of the drone, facing it. " + CARD,
      "Stay 5 m behind the laptop, out of the picture.",
      "automatically: video with boxes + CLEAN video + CSV", "follows >= 80 % in FOLLOW, never the wrong person",
      ["run_with_adb.py", "session.py", "--auto", "--model", "yolo11m.pt"],
      ["Did it run to the landing? (y/n)", "Anything odd? (short text or Enter)"]),
-    ("runB", "4. RUN B - the SAME walk with the improvements", "battery 2",
+    ("runB", "6. RUN B - the SAME walk with the improvements", "battery 2",
      "Exactly as RUN A. (Camera auto-tilt is added only if the ground tilt check passed.)",
      "Exactly as RUN A, same place, same card - so A and B can be compared.",
      "Stay 5 m behind the laptop, out of the picture.",
      "automatically: video + CLEAN video + CSV", "better than A, never the wrong person, no wobble",
      ["run_with_adb.py", "session.py", "--auto", "--model", "yolo11m.pt", *PROFILE_B],
      ["Did it run to the landing? (y/n)", "Better / same / worse than A by eye?"]),
-    ("outframe", "5. Out of the picture - does it find the user again?", "battery 3",
+    ("outframe", "7. Out of the picture - does it find the user again?", "battery 3",
      "Take off BY HAND (phone), hover at about 1.5 m facing the user 4 m away. The laptop then turns the drone only. Esc = end.",
      "Walk slowly OUT of the picture to the LEFT, wait 5 s, come back. Then the same to the RIGHT. Then stand still.",
      "Stay behind the laptop.",
      "automatically: video + CLEAN video + CSV", "finds the user again (write the seconds)",
      ["run_with_adb.py", "m06_follow.py", "--live", "--colour", "--model", "yolo11m.pt", "--search-lost"],
      ["Found again after LEFT? seconds (or no)", "After RIGHT? seconds (or no)"]),
-    ("manual", "6. Filming steps - SPACE goes to the next step", "battery 3 (or 4)",
+    ("manual", "8. Filming steps - SPACE goes to the next step", "battery 3 (or 4)",
      "Take off by hand. In READY (hover 1.5 m) press SPACE only after the crossings are filmed. FROM ABOVE: climb BY HAND to "
      "3.5-4 m first, then SPACE (the camera tilts down by itself). DELAY TEST and TURN SPEED then run by themselves. Esc = end.",
      "READY: stand 4 m in front, still. FROM ABOVE (40 s): walk slowly in a circle, then turn your back once.",
@@ -63,7 +81,7 @@ STEPS = [
      "a red or similar shirt walking next to the user. FROM ABOVE: one person crosses once.",
      "automatically: everything filmed (crossings = clips for counting ID swaps later)", "crossings filmed, delay x10 measured",
      ["run_with_adb.py", "session.py", "--model", "yolo11m.pt"], ["How many crossings filmed? (number)", "From above done? (y/n)"]),
-    ("results", "7. Results table for today (no flying)", "-",
+    ("results", "9. Results table for today (no flying)", "-",
      "Nothing - the laptop makes the table.", "-", "-", "nothing", "-",
      ["m06_control_quality.py", "--today"], []),
 ]
@@ -91,6 +109,7 @@ def main():
              f"Run B switches: `{' '.join(PROFILE_B) or '(none)'}`", "",
              "| step | started | minutes | answers | files made |", "|---|---|---|---|---|"]
     tilt_ok = False
+    ladder_md = []
     print("\nFLIGHT DAY GUIDE - Enter = start the step, S = skip, Q = end the day.")
     for s in STEPS:
         key, title, cmd, qs = s[0], s[1], list(s[8]), s[9]
@@ -114,10 +133,17 @@ def main():
             if key == "ground" and q.startswith("Camera tilt"):
                 tilt_ok = r.lower().startswith("y")
         files = ", ".join(f"`{f}`" for f in new_files(t0)) or "-"
+        if key == "ladder":                            # Gabi's numbers right away (settle time, overshoot, hover drift)
+            made = [f for f in new_files(t0) if f.startswith("session_") and f.endswith(".csv")]
+            if made:
+                r = subprocess.run([PY, "m06_ladder.py", str(EV / made[-1])], cwd=HERE, capture_output=True, text=True)
+                print(r.stdout)
+                ladder_md.extend(["", f"### Gabi's ladder ({made[-1]})", *r.stdout.splitlines()[2:]])
         lines.append(f"| {title} | {time.strftime('%H:%M', time.localtime(t0))} | {(time.time() - t0) / 60:.1f} | "
                      f"{'; '.join(ans) or '-'} | {files} |")
-        note.write_text("\n".join(lines) + "\n", encoding="utf-8")      # saved after every step: nothing lost if it stops
+        note.write_text("\n".join(lines + ladder_md) + "\n", encoding="utf-8")      # saved after every step: nothing lost if it stops
     if not a.rehearse and len(lines) > 5:              # at least one step done or skipped
+        lines += ladder_md
         lines += ["", "## Next (Claude, after 'flight day done')",
                   "A vs B table, FPS live on battery from the CSVs (R4), tracker re-runs on the CLEAN videos (R1), losses/recovery,",
                   "crossing clips for CVAT (R3/R6), delay x10 mean +- sd, control quality vs 25.11."]

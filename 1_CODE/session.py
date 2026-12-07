@@ -32,6 +32,15 @@ OUT = Path(__file__).resolve().parent.parent / "3_EVIDENCE" / "m06_tracking"
 VIDEO_FPS = 25
 # real-time COMMANDS for the user: spoken by the laptop (Windows voice) + shown big. (seconds into the step, text)
 CUES = {
+    # GABI'S LADDER (meeting 7.12): stability first, then single steps, slowly, indoors without wind; filmed from the side too
+    "STAND TEST": [(0, "Stand test. Stand still, face the drone. Do not move for one minute."), (30, "Half way. Keep still."),
+                   (52, "Almost done. Keep still.")],
+    "STEP TEST": [(0, "Step test. Stand still."),
+                  (8, "Step 1: ONE step AWAY from the drone. Stand still."), (18, "Step 2: one more step AWAY. Stand still."),
+                  (28, "Step 3: one more step AWAY. Stand still."), (38, "Step 4: ONE step to your RIGHT. Stand still."),
+                  (48, "Step 5: one more step RIGHT. Stand still."), (58, "Step 6: one more step RIGHT. Stand still."),
+                  (68, "Step 7: ONE step to your LEFT. Stand still."), (78, "Step 8: one more step LEFT. Stand still."),
+                  (88, "Step 9: one more step LEFT. Stand still.")],
     "TURN TEST": [(0, "Turn test. Stand still, face the drone."), (3, "Walk slowly to your left, in a curve."), (13, "Stop."),
                   (16, "Walk slowly to your right, in a curve."), (26, "Stop."), (29, "Walk left again."), (36, "Stop.")],
     "FOLLOW TEST": [(0, "Follow test. Walk slowly away from the drone."), (8, "Stop."), (11, "Walk slowly toward the drone."),
@@ -81,6 +90,10 @@ STEPS = [
      "Turban on, stand 4 m in front of the drone, face it."),
     ("STOP TEST", "HOVER", 0, "Hover ~1 m. Double-click FORCE_LAND.bat -> drone must land. Take off again, hover, SPACE.",
      "Stay back 3 m."),
+    ("STAND TEST", "FOLLOW", 60, "Phone in hand. User stands still: drone must hover STILL 1 min. Esc = stop.",
+     "Stand still 1 minute, face the drone."),
+    ("STEP TEST", "FOLLOW", 98, "Phone in hand. One step, stop - drone follows and must stop. Esc = stop.",
+     "On each beep: ONE step (away x3, right x3, left x3), then stand still."),
     ("TURN TEST", "TURN", 40, "Phone in hand. Drone only TURNS. Esc = stop.",
      "Walk slowly in an ARC around the drone (same distance), stop sometimes."),
     ("FOLLOW TEST", "FOLLOW", 60, "Phone in hand. Drone turns + moves forward/back. Esc = stop.",
@@ -459,6 +472,8 @@ def main():
             key = cv2.waitKey(1) & 0xFF
             if a.auto_advance and not a.auto and not running and now - (step_t0 or t0) > 3 and step < len(STEPS) - 1:
                 key = 32
+            if a.auto_advance and auto["phase"] == "landing" and auto["done"]:
+                key = 27                                   # simulator test only: save by itself after the landing
             if key == 27:
                 break
             if key == 32 and not auto["phase"]:            # in AUTO mode SPACE does nothing (the sequence runs itself)

@@ -39,12 +39,24 @@ def main():
             r.font.size = Pt(sz)
         q.paragraph_format.space_after = Pt(2)
 
-    p("WALKING CARD - automatic tests (RUN A and RUN B)", True, 18)
+    p("WALKING CARD - automatic tests", True, 18)
     p("2 beeps = NEW TEST, go to the next box     1 beep = NEXT MOVE     3 fast beeps = WARNING: stop, stand still", True, 12)
     p("Turban on. Walk SLOWLY. If unsure: stop and stand still facing the drone - always safe.", sz=12)
-    p("START", True, 14)
-    p("2 beeps: stand 4 m in front of the drone, face it (take-off in 10 s).")
-    p("1 beep (drone in the air): stand ALONE, face the drone, stay still ~6 s (it learns your clothes).")
+
+    def start():
+        p("START", True, 14)
+        p("2 beeps: stand 4 m in front of the drone, face it (take-off in 10 s).")
+        p("1 beep (drone in the air): stand ALONE, face the drone, stay still ~6 s (it learns your clothes).")
+
+    p("FLIGHT 1 - GABI'S LADDER (indoors, side camera filming)", True, 16)
+    start()
+    p("STAND TEST   (2 beeps = get ready, 5 s)", True, 14)
+    p("Stand STILL 1 minute, face the drone. Beeps at half way and near the end: keep still.", sz=14)
+    p("STEP TEST   (2 beeps = get ready, 5 s)", True, 14)
+    p("each beep = ONE step, then stand still:   AWAY, AWAY, AWAY  ->  RIGHT, RIGHT, RIGHT  ->  LEFT, LEFT, LEFT", sz=14)
+    p("END: 3 fast beeps - the drone lands, step back.")
+    p("RUN A and RUN B (same walk both times)", True, 16)
+    start()
     for name in AUTO:
         p(f"{name}   (2 beeps = get ready, 5 s)", True, 14)
         moves = [re.sub(r"^[A-Za-z]+ test\.\s*", "", txt).rstrip(".") for _t, txt in cues.get(name, [])]

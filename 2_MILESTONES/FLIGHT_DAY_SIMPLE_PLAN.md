@@ -12,11 +12,13 @@ the laptop shows the next move in big letters for the pilot. `--voice` brings th
 |---|---|---|---|
 | 1 | pre-flight check | - | 1 min |
 | 2 | ground checks, props OFF: camera tilt -16 and back; pull the phone cable 3 s | - | 3 min |
-| 3 | RUN A = today's flight version, user follows the walking card | 1 | 6 min |
-| 4 | RUN B = same walk + improvements (`1_CODE/flight_profile_B.txt`; + camera auto-tilt if step 2 passed) | 2 | 6 min |
-| 5 | out of the picture: user walks out left / right, drone searches | 3 | 2 min |
-| 6 | filming with SPACE: crossings in hover (2-3 helpers, 10 times), FROM ABOVE, DELAY x10, TURN SPEED | 3 (or 4) | 10 min |
-| 7 | results table of the day | - | 1 min |
+| 3 | **GABI'S LADDER (meeting 7.12), INDOORS, no wind:** STAND 60 s (drone must hover still) + STEP test (one step + stand still: 3 away, 3 right, 3 left); a helper films from the SIDE with a phone; numbers printed by `m06_ladder.py` right after | 1 | 5 min |
+| 4 | FROM ABOVE BY HAND, no flying: a helper holds the drone high (~2.5 m), laptop only watches (`--dry`), user walks around the room | - | 2 min |
+| 5 | RUN A = today's flight version, user follows the walking card | 1 (change if < 50 %) | 6 min |
+| 6 | RUN B = same walk + improvements (`1_CODE/flight_profile_B.txt`; + camera auto-tilt if step 2 passed) | 2 | 6 min |
+| 7 | out of the picture: user walks out left / right, drone searches | 3 | 2 min |
+| 8 | filming with SPACE: crossings in hover (2-3 helpers, 10 times), FROM ABOVE, DELAY x10, TURN SPEED | 3 (or 4) | 10 min |
+| 9 | results table of the day | - | 1 min |
 
 ## Before (Claude, when you say "flight day")
 Twin tests of the new switches (~1.5 h on charger) -> winners written into `flight_profile_B.txt`; edge test (R5).

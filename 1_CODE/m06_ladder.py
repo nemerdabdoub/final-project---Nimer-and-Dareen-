@@ -1,0 +1,148 @@
+"""
+m06_ladder.py - Project 3760 (7.12): numbers for GABI'S LADDER (meeting 7.12: "first stability, then one step at a time").
+
+Reads a flight log session_*.csv (session.py) and measures the two ladder tests:
+
+STAND TEST (user stands still 60 s, drone should hover still)
+  following %      share of the test with the user held (FOLLOWING)
+  sticks busy %    share of frames where our code sent ANY stick (yaw or forward != 0) - a still scene should give ~0
+  drift x / y      how much the user's box centre wanders in the picture (std, in % of picture width / height)
+                   = the drone's own wobble + drift seen from its camera (the side video shows it from outside)
+  size drift       std of box height (% of picture height) = forward/back drift
+
+STEP TEST (on each beep the user takes ONE step, then stands still)
+  per step: settle time  seconds from the beep until the drone is quiet again (no stick for 1.0 s and user inside the
+                         dead band) - includes the user's own step (~1 s) and the ~0.5 s loop delay
+            overshoot    largest off-centre on the OTHER side after the turn (% of half width) - 0 = no overshoot
+            settled      yes / no (quiet before the next beep)
+Usage:  python m06_ladder.py [session_....csv]      (default: the newest session_*.csv in 3_EVIDENCE/m06_tracking)
+Output: printed table + M05_data/results/ladder/<log name>.md
+"""
+import csv
+import sys
+from pathlib import Path
+
+import numpy as np
+
+import m06_follow as F
+
+ROOT = Path(__file__).resolve().parent.parent
+EV = ROOT / "3_EVIDENCE" / "m06_tracking"
+OUT = ROOT / "M05_data" / "results" / "ladder"
+QUIET_S = 1.0
+
+
+def frame_size(csv_path):
+    try:
+        import cv2
+        for v in (csv_path.with_suffix(".mp4"), csv_path.with_name(csv_path.stem + "_raw.mp4")):
+            if v.exists():
+                cap = cv2.VideoCapture(str(v))
+                w, h = int(cap.get(3)), int(cap.get(4))
+                if w and h:
+                    return w, h
+    except Exception:
+        pass
+    return 1080, 608
+
+
+def load(path):
+    rows, events, in_ev = [], [], False
+    with open(path, newline="") as f:
+        for r in csv.reader(f):
+            if not r:
+                continue
+            if r[0] == "EVENTS":
+                in_ev = True
+                continue
+            if in_ev:
+                if len(r) >= 2:
+                    events.append((float(r[0]), r[1]))
+                continue
+            if r[0] == "time_s":
+                continue
+            try:
+                rows.append(dict(t=float(r[0]), step=r[1], running=r[2] == "1", state=r[3],
+                                 box=[float(v) for v in r[5:9]] if r[5] else None,
+                                 yaw=float(r[9] or 0), fwd=float(r[10] or 0)))
+            except ValueError:
+                break
+    return rows, events
+
+
+def stand(rows, W, H):
+    run = [r for r in rows if r["step"] == "STAND TEST" and r["running"]]
+    if not run:
+        return None
+    held = [r for r in run if r["state"] == "FOLLOWING" and r["box"]]
+    busy = sum(1 for r in run if abs(r["yaw"]) > 1e-6 or abs(r["fwd"]) > 1e-6)
+    out = dict(seconds=round(run[-1]["t"] - run[0]["t"], 1), frames=len(run),
+               following=round(100 * len(held) / len(run), 1), busy=round(100 * busy / len(run), 1))
+    if len(held) > 5:
+        cx = np.array([(r["box"][0] + r["box"][2]) / 2 / W for r in held])
+        cy = np.array([(r["box"][1] + r["box"][3]) / 2 / H for r in held])
+        hh = np.array([(r["box"][3] - r["box"][1]) / H for r in held])
+        out.update(drift_x=round(100 * cx.std(), 1), drift_y=round(100 * cy.std(), 1), size=round(100 * hh.std(), 1))
+    return out
+
+
+def steps(rows, events, W):
+    run = [r for r in rows if r["step"] == "STEP TEST" and r["running"]]
+    if not run:
+        return None
+    t0, t1 = run[0]["t"], run[-1]["t"]
+    beeps = [t for t, e in events if t0 - 0.5 <= t <= t1 and e.startswith(("SAY ", "ALERT ")) and "step" in e.lower()
+             and "Step test" not in e]
+    out = []
+    for i, tb in enumerate(beeps):
+        tn = beeps[i + 1] if i + 1 < len(beeps) else t1
+        seg = [r for r in run if tb <= r["t"] < tn]
+        xs = [((r["box"][0] + r["box"][2]) / 2 - W / 2) / (W / 2) if r["box"] else None for r in seg]
+        first = next((x for x in xs if x is not None and abs(x) > F.X_DEAD), None)
+        over = 0.0
+        if first is not None:
+            k0 = xs.index(first)
+            other = [-x * np.sign(first) for x in xs[k0:] if x is not None]
+            over = max([0.0] + other)
+        settle, quiet_since = None, None
+        for r, x in zip(seg, xs):
+            quiet = abs(r["yaw"]) < 1e-6 and abs(r["fwd"]) < 1e-6 and x is not None and abs(x) <= F.X_DEAD
+            if quiet:
+                quiet_since = r["t"] if quiet_since is None else quiet_since
+                if r["t"] - quiet_since >= QUIET_S:
+                    settle = round(quiet_since - tb, 2)
+                    break
+            else:
+                quiet_since = None
+        held = sum(1 for r in seg if r["state"] == "FOLLOWING")
+        out.append(dict(n=i + 1, settle=settle, overshoot=round(100 * over, 1), following=round(100 * held / max(1, len(seg)), 1)))
+    return out
+
+
+def main():
+    p = Path(sys.argv[1]) if len(sys.argv) > 1 else max(EV.glob("session_*.csv"), key=lambda q: q.stat().st_mtime)
+    W, H = frame_size(p)
+    rows, events = load(p)
+    lines = [f"# Gabi's ladder - {p.name}", "", f"Picture {W}x{H}. Measured from the drone log (the side video shows it from outside).", ""]
+    s = stand(rows, W, H)
+    if s:
+        lines += ["## STAND TEST (user still, drone should hover still)", "",
+                  "| seconds | following % | sticks busy % | drift x % | drift y % | size drift % |", "|---|---|---|---|---|---|",
+                  f"| {s['seconds']} | {s['following']} | {s['busy']} | {s.get('drift_x', '-')} | {s.get('drift_y', '-')} | {s.get('size', '-')} |",
+                  "", "Pass (first targets): following >= 95 %, sticks busy <= 10 %, drift x <= 5 %.", ""]
+    st = steps(rows, events, W)
+    if st:
+        ok = [x["settle"] for x in st if x["settle"] is not None]
+        lines += ["## STEP TEST (one step, stand still)", "", "| step | settle time s | overshoot % | following % |", "|---|---|---|---|"]
+        lines += [f"| {x['n']} | {x['settle'] if x['settle'] is not None else 'not settled'} | {x['overshoot']} | {x['following']} |" for x in st]
+        lines += ["", f"Settled {len(ok)}/{len(st)} steps; median settle {np.median(ok):.2f} s." if ok else f"Settled 0/{len(st)} steps.",
+                  "Pass (first targets): all steps settle, median <= 3 s, overshoot <= 15 %.", ""]
+    if not s and not st:
+        lines.append("No STAND TEST / STEP TEST in this log.")
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / (p.stem + ".md")).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print("\n".join(lines))
+
+
+if __name__ == "__main__":
+    main()
