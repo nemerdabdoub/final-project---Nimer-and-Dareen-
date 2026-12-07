@@ -97,6 +97,29 @@ STEPS = [
 ]
 
 
+# ---- NO-TANGENT RULES (Dareen 7.12: the 25.11 day lost time + battery on side discussions) ----
+MUST = ("check", "ground", "ladder", "ladder_above")          # Gabi's ladder level + from above (ground = camera tilt check)
+BUDGET = {"check": 3, "ground": 5, "ladder": 8, "above_hand": 4, "ladder_above": 10, "runA": 8, "runB": 8,
+          "outframe": 5, "manual": 15, "results": 2}            # minutes per step, incl. take-off + landing
+RULES = """RULES FOR TODAY (agreed before the day):
+  1. Only the steps on this list, in this order. Skipping is allowed, adding is not.
+  2. No code changes today. If something breaks: skip the step, write what happened (I), we fix it at home.
+  3. New idea / 'let's also try...' -> press I: it is parked in the field note for AFTER the flight day.
+  4. Every step has a time budget. Over budget -> the guide says so -> move on.
+  5. MUST steps first (Gabi's ladder level + from above, with the side video). After them everything is a bonus.
+  6. A failed MUST step may be repeated ONCE. Nothing else is repeated."""
+
+
+def plan_table():
+    print("\nTODAY'S PLAN")
+    total = 0
+    for st in STEPS:
+        total += BUDGET.get(st[0], 5)
+        print(f"  {'MUST' if st[0] in MUST else 'nice'}  {BUDGET.get(st[0], 5):>3} min  {st[1]}")
+    print(f"  total about {total} min (+ battery changes)\n")
+    print(RULES)
+
+
 def show(s, cmd):
     _key, title, batt, pilot, user, helpers, filmed, pas, _cmd, _q = s
     print("\n" + "=" * 78 + f"\n{title}    [{batt}]\n" + "=" * 78)
@@ -120,7 +143,10 @@ def main():
              "| step | started | minutes | answers | files made |", "|---|---|---|---|---|"]
     tilt_ok = False
     ladder_md = []
-    print("\nFLIGHT DAY GUIDE - Enter = start the step, S = skip, Q = end the day.")
+    print("\nFLIGHT DAY GUIDE - Enter = start the step, S = skip, I = park an idea, Q = end the day.")
+    plan_table()
+    ideas, over, day0 = [], [], time.time()
+    must_left = [k for k in MUST]
     for s in STEPS:
         key, title, cmd, qs = s[0], s[1], list(s[8]), s[9]
         if key == "runB" and tilt_ok:
@@ -128,14 +154,40 @@ def main():
         show(s, cmd)
         if a.rehearse:
             continue
-        c = input("\n  Enter = start, S = skip, Q = end the day: ").strip().lower()
+        print(f"  BUDGET : {BUDGET.get(key, 5)} min   ({'MUST' if key in MUST else 'nice to have'})   "
+              f"day so far: {(time.time() - day0) / 60:.0f} min")
+        while True:
+            c = input("\n  Enter = start, S = skip, I = park an idea, Q = end the day: ").strip().lower()
+            if c != "i":
+                break
+            idea = input("  Idea (one line, it waits for AFTER today): ").strip()
+            if idea:
+                ideas.append(f"{time.strftime('%H:%M')} (before {title.split(' - ')[0]}): {idea}")
+                print("  Parked. Back to the plan.")
         if c == "q":
             break
         if c == "s":
             lines.append(f"| {title} | skipped | - | - | - |")
             continue
-        t0 = time.time()
-        subprocess.run([PY, *cmd], cwd=HERE)
+        tries = 0
+        while True:
+            t0 = time.time()
+            subprocess.run([PY, *cmd], cwd=HERE)
+            tries += 1
+            if key in MUST and tries == 1 and key not in ("check", "results"):
+                r = input("  Did this MUST step work? Enter = yes / R = it failed, repeat it ONCE: ").strip().lower()
+                if r == "r":
+                    print("  Repeating once (rule 6).")
+                    continue
+            break
+        mins = (time.time() - t0) / 60
+        if mins > BUDGET.get(key, 5):
+            over.append(f"{title}: {mins:.0f} min (budget {BUDGET.get(key, 5)})")
+            print(f"\n  !! OVER BUDGET: {mins:.0f} min for a {BUDGET.get(key, 5)}-min step. Move on to the next step (rule 4).")
+        if key in must_left:
+            must_left.remove(key)
+            if not must_left:
+                print("\n  *** ALL MUST STEPS DONE. Everything after this is a bonus. Short on battery or time -> Q. ***")
         ans = []
         for q in qs:
             r = input(f"  {q} ").strip()
@@ -151,9 +203,16 @@ def main():
                 ladder_md.extend(["", f"### Gabi's ladder ({made[-1]})", *r.stdout.splitlines()[2:]])
         lines.append(f"| {title} | {time.strftime('%H:%M', time.localtime(t0))} | {(time.time() - t0) / 60:.1f} | "
                      f"{'; '.join(ans) or '-'} | {files} |")
-        note.write_text("\n".join(lines + ladder_md) + "\n", encoding="utf-8")      # saved after every step: nothing lost if it stops
+        extra = (["", "## Ideas parked during the day (for AFTER the flight day - not done today)", *[f"- {i}" for i in ideas]]
+                 if ideas else []) + (["", "## Over budget", *[f"- {o}" for o in over]] if over else [])
+        note.write_text("\n".join(lines + ladder_md + extra) + "\n", encoding="utf-8")      # saved after every step: nothing lost if it stops
     if not a.rehearse and len(lines) > 5:              # at least one step done or skipped
         lines += ladder_md
+        if ideas:
+            lines += ["", "## Ideas parked during the day (for AFTER the flight day - not done today)", *[f"- {i}" for i in ideas]]
+        if over:
+            lines += ["", "## Over budget", *[f"- {o}" for o in over]]
+        lines += ["", f"Day length: {(time.time() - day0) / 60:.0f} min. MUST steps not done: {', '.join(must_left) or 'none'}."]
         lines += ["", "## Next (Claude, after 'flight day done')",
                   "A vs B table, FPS live on battery from the CSVs (R4), tracker re-runs on the CLEAN videos (R1), losses/recovery,",
                   "crossing clips for CVAT (R3/R6), delay x10 mean +- sd, control quality vs 25.11."]

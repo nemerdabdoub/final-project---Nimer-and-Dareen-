@@ -262,7 +262,7 @@ def main():
         running = False
         step = min(step + 1, len(STEPS) - 1)
 
-    hold, cam = {"on": False, "hs": [], "t": 0.0, "set": False}, {"down": False}
+    hold, cam = {"on": False, "hs": [], "t": 0.0, "set": False}, {"down": False, "busy": False}
     wanted = [x.strip() for x in a.only.split(",") if x.strip()] or ["TURN TEST", "FOLLOW TEST", "SIDE TEST", "ORBIT TEST"]
     AUTO_STEPS = [i for i, st in enumerate(STEPS) if st[0] in wanted]
     key_space = {"hit": False}
@@ -489,11 +489,27 @@ def main():
                             start_step(step)
                             auto.update(phase="run", t=now)
                 elif ph == "handclimb":                    # nothing is sent: the pilot flies up with the phone
-                    msg = "PILOT: climb BY HAND to ~3 m (1 m below the ceiling), then SPACE"
+                    msg = "PILOT: climb BY HAND to ~3 m (1 m below the ceiling), let go of the sticks, then SPACE"
                     if key_space["hit"] or (a.auto_advance and el > 3):
                         key_space["hit"] = False
                         auto["climbed"] = True
                         events.append((round(t, 2), "CLIMB by hand done"))
+                        if real and not cam["down"]:           # camera down AFTER the climb: nobody touches the phone meanwhile
+                            cam["down"], cam["busy"] = True, True
+
+                            def _tilt_down():
+                                import gimbal
+                                try:
+                                    gimbal.tilt_to(ABOVE_TILT)
+                                finally:
+                                    cam["busy"] = False
+                            threading.Thread(target=_tilt_down, daemon=True).start()
+                            say("Camera tilting down. Hands off the phone.", beeps=0)
+                        auto.update(phase="tilting", t=now)
+                elif ph == "tilting":                      # ~10 s: gimbal to the bottom stop, then up to ABOVE_TILT
+                    msg = f"camera tilting down to {ABOVE_TILT} deg ... hands off the phone"
+                    if not cam["busy"]:
+                        events.append((round(t, 2), f"CAMERA at {ABOVE_TILT} deg"))
                         start_step(step)
                         auto.update(phase="run", t=now)
                 elif ph == "run":

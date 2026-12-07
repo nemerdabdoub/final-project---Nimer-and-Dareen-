@@ -21,6 +21,21 @@ the laptop shows the next move in big letters for the pilot. `--voice` brings th
 | 9 | filming with SPACE: crossings in hover (2-3 helpers, 10 times), FROM ABOVE, DELAY x10, TURN SPEED | any charged | 10 min |
 | 10 | results table of the day | - | 1 min |
 
+## Rules for the day (built into the guide)
+1. Only the steps on the list, in order. Skipping is allowed, adding is not.
+2. No code changes on the day. Something breaks -> skip the step, note it (I), fix it at home.
+3. New ideas -> press **I** in the guide: parked in the field note for after the day.
+4. Each step has a time budget (shown on its card); over budget -> move on.
+5. **MUST** = pre-flight check, ground checks, Gabi's ladder level, Gabi's ladder from above (with the side video). After these everything is a bonus.
+6. A failed MUST step may be repeated once. Nothing else is repeated.
+
+## Checklist - the night before
+- [ ] 3 drone batteries charged (100 %), phone charged, laptop charged + charger in the bag
+- [ ] Room booked/checked: ceiling >= 4 m (for the from-above ladder), floor with texture (not shiny/plain), good light, no fan/AC blowing
+- [ ] Side camera: a helper with a phone (or a phone on a tripod/chair), filming the whole ladder, drone + user both in the picture
+- [ ] Turban, printed `4_DOCUMENTS/WALKING_CARD.pdf`, phone cable
+- [ ] On arrival: double-click `FLIGHT_DAY.bat` and follow the cards
+
 ## Before (Claude, when you say "flight day")
 Twin tests of the new switches (~1.5 h on charger) -> winners written into `flight_profile_B.txt`; edge test (R5).
 Bring: 3 charged batteries, laptop charger, phone cable, turban, printed walking card, 2-3 helpers (one in a red/similar shirt).
