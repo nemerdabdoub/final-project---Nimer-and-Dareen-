@@ -139,6 +139,8 @@ as a second characteristic that also gives the distance to the user.
 
 - 7.12: follow fix — re-lock by position + re-confirm only when others are in view; twin indoor auto run FOLLOWING 29 → 44 %, outdoor unchanged, 0 false picks (`M06_follow_fix_relock_07.12.md`).
 
+- 7.12: tracker memory (30/60/90 frames) and ReID on/off: no effect on 3 clips → keep default BoT-SORT; remaining losses = user not detected for 10-30 s.
+
 ## 4. Method and decisions (the "why")
 - 22.11 M05 data: 4 clips from 20.11 (3 with the actor in a purple-red turban, 1 without, for false alarms), about
   1 frame/s, 152 frames, classes `user` and `person`, brightness 1.0 and 0.35 (low-light stand-in).

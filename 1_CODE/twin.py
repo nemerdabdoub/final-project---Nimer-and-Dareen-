@@ -18,6 +18,7 @@ Score per run: % of frames FOLLOWING (user locked), mean |off-centre|, oscillati
   python twin.py --video ... --labels ..\\M05_data\\test_22.11\\labels --seconds 0 --sweep-acc   (accuracy sweep, 26.11)
   python twin.py --video ... --labels ... --seconds 0 --colour --sweep-trackers   (all 6 trackers vs hand labels)
   python twin.py --video ... --labels ... --seconds 0 --colour --model yolo11m.pt --sweep-relock   (fix A old vs new, 7.12)
+  python twin.py --video ... --labels ... --seconds 0 --colour --model yolo11m.pt --sweep-memory   (tracker memory + ReID, 7.12)
   options: --model yolo11m.pt  --imgsz 800  --turban wide  --clothes-thr 0.40  --colour
   options: --k-yaw 0.6  --predict  --no-search  --side  --delay 0.5  --yaw-rate 90  --tau 0.3  --seconds 60  --show
 Limits (honest): people in the clip do not react to the drone; sideways / forward motion is only approximated; numbers
@@ -218,6 +219,7 @@ def main():
     ap.add_argument("--tracker", default="botsort", help="botsort bytetrack ocsort deepocsort fasttrack tracktrack")
     ap.add_argument("--sweep-trackers", action="store_true", help="all 6 Ultralytics trackers with the other settings fixed")
     ap.add_argument("--no-relock", action="store_true", help="old rule: only the turban can take a new tracker ID")
+    ap.add_argument("--sweep-memory", action="store_true", help="BoT-SORT memory 30/60/90 + ReID on/off (7.12)")
     ap.add_argument("--sweep-relock", action="store_true", help="fix A old vs new (7.12): relock off / on")
     ap.add_argument("--out", default="", help="CSV name in 3_EVIDENCE/twin")
     ap.add_argument("--labels", default="", help="hand-label folder (YOLO txt) -> count right / wrong person")
@@ -245,6 +247,9 @@ def main():
         tries += [dict(b, colour=True, clothes_thr=t) for t in (0.40, 0.50)]
         tries += [dict(b, colour=True, turban="wide"), dict(b, colour=True, imgsz=800)]
         tries += [dict(b, colour=True, model="yolo11m.pt"), dict(b, colour=False, model="yolo11m.pt")]
+    if a.sweep_memory:                                # 7.12: tracker memory (track_buffer) and ReID, BoT-SORT
+        tries = [dict(base, show=False, tracker=t) for t in
+                 ("botsort", "trackers/botsort_buf60", "trackers/botsort_buf90", "trackers/botsort_reid", "trackers/botsort_reid_buf60")]
     if a.sweep_relock:
         tries = [dict(base, show=False, relock=False), dict(base, show=False, relock=True)]
     OUT.mkdir(parents=True, exist_ok=True)

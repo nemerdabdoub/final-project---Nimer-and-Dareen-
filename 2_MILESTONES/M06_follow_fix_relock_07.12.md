@@ -32,3 +32,19 @@ timeline and fixed. (Reported because a failed first try is part of the method.)
 - Risk of fix A/C: a stranger stepping into her exact place within 1 s while she leaves. Not in our clips -> **crossing clips**
   (3 people) on the next field day must show 0 wrong-person frames; pass line FOLLOW >= 80 %, 0 wrong person.
 - `session.py` (AUTO_TESTS) uses the same Follower -> the next flight flies the fix automatically.
+
+## Levers 3 + 4: longer tracker memory and ReID (7.12, same day)
+Question: can the tracker itself keep her old number (so fewer new numbers)? BoT-SORT settings (`1_CODE/trackers/*.yaml`,
+checked in code that they are really applied: max_frames_lost 30 / 90, ReID encoder on), YOLO11m + clothes + today's fix:
+| setting | session 1 right in view | hold-out | indoor auto run FOLLOWING |
+|---|---|---|---|
+| memory 30 frames (default, ~2 s in the twin) | 78 % (32/1/8), 0 false | 6/7, 0 false | 44.4 % |
+| memory 60 (~4 s) | 78 % | 6/7 | 44.4 % |
+| memory 90 (~6 s) | 78 % | 6/7 | 44.4 % |
+| ReID on | 78 % | 6/7 | 44.4 % |
+| ReID on + memory 60 | 78 % | 6/7 | 44.4 % |
+**Result: no effect.** Why: the remaining losses are LONG gaps with nobody detected (auto run: 44.5 -> 54.6 s = 10 s,
+79.7 -> 110 s = 30 s), longer than any memory, and the short number changes are already caught by the re-lock rules.
+**Decision: keep the default BoT-SORT (memory 30, ReID off)** - simpler and no extra compute. A "no effect" result is reported.
+**What is left = keeping her in view / detected** (search turn, distance, camera tilt, YOLO misses) -> needs a real flight.
+Command: `python twin.py --video ... --labels ... --seconds 0 --colour --model yolo11m.pt --sweep-memory`.
