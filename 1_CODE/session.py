@@ -31,6 +31,9 @@ from command_delay_test import small_grey, shift_px
 OUT = Path(__file__).resolve().parent.parent / "3_EVIDENCE" / "m06_tracking"
 VIDEO_FPS = 25
 # real-time COMMANDS for the user: spoken by the laptop (Windows voice) + shown big. (seconds into the step, text)
+LADDER = ("STAND TEST", "STEP TEST", "STAND ABOVE", "STEP ABOVE")   # Gabi's ladder (meeting 7.12)
+HOLD_S = 2.0            # ladder: first 2 s measure the user's size, then the drone keeps THAT distance (works level and from above)
+ABOVE_TILT = -30        # camera tilt for the from-above steps (deg; tilt_to has no read-back, measured 11.4 px/deg)
 CUES = {
     # GABI'S LADDER (meeting 7.12): stability first, then single steps, slowly, indoors without wind; filmed from the side too
     "STAND TEST": [(0, "Stand test. Stand still, face the drone. Do not move for one minute."), (30, "Half way. Keep still."),
@@ -41,6 +44,14 @@ CUES = {
                   (48, "Step 5: one more step RIGHT. Stand still."), (58, "Step 6: one more step RIGHT. Stand still."),
                   (68, "Step 7: ONE step to your LEFT. Stand still."), (78, "Step 8: one more step LEFT. Stand still."),
                   (88, "Step 9: one more step LEFT. Stand still.")],
+    "STAND ABOVE": [(0, "Stand test from above. Stand still. Do not move for one minute."), (30, "Half way. Keep still."),
+                    (52, "Almost done. Keep still.")],
+    "STEP ABOVE": [(0, "Step test from above. Stand still."),
+                   (8, "Step 1 from above: ONE step AWAY. Stand still."), (18, "Step 2 from above: one more step AWAY."),
+                   (28, "Step 3 from above: one more step AWAY."), (38, "Step 4 from above: ONE step RIGHT. Stand still."),
+                   (48, "Step 5 from above: one more step RIGHT."), (58, "Step 6 from above: one more step RIGHT."),
+                   (68, "Step 7 from above: ONE step LEFT. Stand still."), (78, "Step 8 from above: one more step LEFT."),
+                   (88, "Step 9 from above: one more step LEFT.")],
     "TURN TEST": [(0, "Turn test. Stand still, face the drone."), (3, "Walk slowly to your left, in a curve."), (13, "Stop."),
                   (16, "Walk slowly to your right, in a curve."), (26, "Stop."), (29, "Walk left again."), (36, "Stop.")],
     "FOLLOW TEST": [(0, "Follow test. Walk slowly away from the drone."), (8, "Stop."), (11, "Walk slowly toward the drone."),
@@ -93,6 +104,10 @@ STEPS = [
     ("STAND TEST", "FOLLOW", 60, "Phone in hand. User stands still: drone must hover STILL 1 min. Esc = stop.",
      "Stand still 1 minute, face the drone."),
     ("STEP TEST", "FOLLOW", 98, "Phone in hand. One step, stop - drone follows and must stop. Esc = stop.",
+     "On each beep: ONE step (away x3, right x3, left x3), then stand still."),
+    ("STAND ABOVE", "ABOVE", 60, "Drone HIGH (~3 m), camera tilted down. User stands still: drone must hover STILL. Esc = stop.",
+     "Stand still 1 minute, the drone is above in front of you."),
+    ("STEP ABOVE", "ABOVE", 98, "Drone HIGH, camera down. One step, stop - drone follows and must stop. Esc = stop.",
      "On each beep: ONE step (away x3, right x3, left x3), then stand still."),
     ("TURN TEST", "TURN", 40, "Phone in hand. Drone only TURNS. Esc = stop.",
      "Walk slowly in an ARC around the drone (same distance), stop sometimes."),
@@ -212,14 +227,18 @@ def main():
         name, mode = STEPS[k][0], STEPS[k][1]
         running, step_t0 = True, time.perf_counter()
         fol = F.Follower()
-        ctl = F.Controller(a.max_yaw, mode in ("FOLLOW", "SIDE", "ORBIT"), a.predict, a.delay, a.yaw_rate, use_side=(mode == "SIDE"),
+        ctl = F.Controller(a.max_yaw, mode in ("FOLLOW", "SIDE", "ORBIT") or name in LADDER, a.predict, a.delay, a.yaw_rate, use_side=(mode == "SIDE"),
                            edge_extra=a.edge_extra, kd=a.kd, smooth=a.smooth, search_s=F.SEARCH_FULL_S if a.search_lost else 0.0,
                            kd_fwd=a.kd_fwd)
         pulses = []
         now = time.perf_counter()
-        if mode == "ABOVE" and real:
+        hold.update(on=name in LADDER, hs=[], t=now, set=False)
+        if name in LADDER:
+            ctl.target_h = 9.0                         # no forward/back until the start distance is measured (2 s)
+        if mode == "ABOVE" and real and not cam["down"]:
             import gimbal
-            bg(lambda: (gimbal.tilt_to(-30), "camera at -30 deg")[1], "tilt")
+            cam["down"] = True
+            bg(lambda: (gimbal.tilt_to(ABOVE_TILT), f"camera at {ABOVE_TILT} deg")[1], "tilt")
         if mode == "DELAY":
             pulses = [(now + 2 + 3 * i, 0.3 if i % 2 == 0 else -0.3, 0.6, f"delay {i + 1}") for i in range(10)]
         if mode == "SPEED":
@@ -233,16 +252,20 @@ def main():
         nonlocal running, step
         name, mode = STEPS[step][0], STEPS[step][1]
         drone.stop()
-        if mode == "ABOVE" and real:
+        nxt_above = step + 1 < len(STEPS) and STEPS[step + 1][1] == "ABOVE" and (not a.auto or step + 1 in AUTO_STEPS)
+        if mode == "ABOVE" and real and not nxt_above:
             import gimbal
+            cam["down"] = False
             bg(lambda: (gimbal.tilt_to(0), "camera level")[1], "tilt")
         events.append((round(time.perf_counter() - t0, 2), f"END {name}"))
         print(f"=== {name} finished ===")
         running = False
         step = min(step + 1, len(STEPS) - 1)
 
+    hold, cam = {"on": False, "hs": [], "t": 0.0, "set": False}, {"down": False}
     wanted = [x.strip() for x in a.only.split(",") if x.strip()] or ["TURN TEST", "FOLLOW TEST", "SIDE TEST", "ORBIT TEST"]
     AUTO_STEPS = [i for i, st in enumerate(STEPS) if st[0] in wanted]
+    key_space = {"hit": False}
     auto = {"phase": "countdown" if a.auto else None, "t": time.perf_counter(), "k": 0, "done": False}
 
     def auto_bg(fn, label):
@@ -342,6 +365,13 @@ def main():
                 drone.stop()                                   # camera handle is being dragged: no stick touch meanwhile
             elif running and not low_batt and not frozen:
                 if mode in ("TURN", "FOLLOW", "SIDE", "ABOVE", "ORBIT"):
+                    if hold["on"] and not hold["set"]:     # Gabi's ladder: HOLD THE DISTANCE YOU START AT
+                        if state == "FOLLOWING" and box is not None:
+                            hold["hs"].append((box[3] - box[1]) / H)
+                        if now - hold["t"] >= HOLD_S and len(hold["hs"]) >= 5:
+                            ctl.target_h = float(np.clip(np.median(hold["hs"]), 0.12, 0.80))
+                            hold["set"] = True
+                            events.append((round(t, 2), f"HOLD DISTANCE: target height {ctl.target_h:.2f} of the picture"))
                     yaw, fwd = ctl.step(box, state, W, H)
                     side = ctl.side
                     if mode == "ORBIT" and state == "FOLLOWING":
@@ -452,6 +482,18 @@ def main():
                         say(f"Next: {nxt}. Get ready.", beeps=2)
                     if el >= 5:
                         step = AUTO_STEPS[auto["k"]]
+                        if STEPS[step][1] == "ABOVE" and not auto.get("climbed"):
+                            auto.update(phase="handclimb", t=now)
+                            say("Pilot: climb by hand to about 3 meters, then press SPACE.", beeps=2)
+                        else:
+                            start_step(step)
+                            auto.update(phase="run", t=now)
+                elif ph == "handclimb":                    # nothing is sent: the pilot flies up with the phone
+                    msg = "PILOT: climb BY HAND to ~3 m (1 m below the ceiling), then SPACE"
+                    if key_space["hit"] or (a.auto_advance and el > 3):
+                        key_space["hit"] = False
+                        auto["climbed"] = True
+                        events.append((round(t, 2), "CLIMB by hand done"))
                         start_step(step)
                         auto.update(phase="run", t=now)
                 elif ph == "run":
@@ -476,6 +518,8 @@ def main():
                 key = 27                                   # simulator test only: save by itself after the landing
             if key == 27:
                 break
+            if key == 32 and auto["phase"] == "handclimb":     # AUTO: SPACE only ends the hand climb
+                key_space["hit"] = True
             if key == 32 and not auto["phase"]:            # in AUTO mode SPACE does nothing (the sequence runs itself)
                 if running:
                     end_step()

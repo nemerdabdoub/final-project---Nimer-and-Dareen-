@@ -55,12 +55,15 @@ def main():
     p("STEP TEST   (2 beeps = get ready, 5 s)", True, 14)
     p("each beep = ONE step, then stand still:   AWAY, AWAY, AWAY  ->  RIGHT, RIGHT, RIGHT  ->  LEFT, LEFT, LEFT", sz=14)
     p("END: 3 fast beeps - the drone lands, step back.")
+    p("FLIGHT 2 - THE SAME LADDER FROM ABOVE (drone ~3 m high, camera down)", True, 16)
+    p("2 beeps 'climb by hand': wait - the pilot flies the drone up. Then the same STAND (1 min still) and STEP "
+      "(AWAY x3, RIGHT x3, LEFT x3) - one step per beep, then stand still.", sz=14)
     p("RUN A and RUN B (same walk both times)", True, 16)
     start()
     for name in AUTO:
-        p(f"{name}   (2 beeps = get ready, 5 s)", True, 14)
+        p(f"{name}   (2 beeps = get ready, 5 s)", True, 12)
         moves = [re.sub(r"^[A-Za-z]+ test\.\s*", "", txt).rstrip(".") for _t, txt in cues.get(name, [])]
-        p("each beep -> next:   " + "  ->  ".join(moves), sz=14)
+        p("each beep -> next:   " + "  ->  ".join(moves), sz=12)
     p("END", True, 14)
     p("3 fast beeps: the drone lands - step back, stay back.")
     OUT.parent.mkdir(parents=True, exist_ok=True)

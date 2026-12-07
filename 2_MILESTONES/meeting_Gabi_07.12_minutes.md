@@ -31,5 +31,6 @@ No dates were changed in the meeting.
   indoors, a helper films from the side. Numbers from `1_CODE/m06_ladder.py`: sticks busy %, picture drift (hover), settle time
   and overshoot per step. First pass lines: sticks busy <= 10 %, drift <= 5 %, every step settles <= 3 s, overshoot <= 15 %.
 - Step 4: from above by hand (no flying, laptop only watches).
+- Step 5: **the same ladder FROM ABOVE** (Gabi: "you stand, we see the red hat, and it stands above"): the pilot climbs by hand to ~3 m, camera -30 deg, the drone holds the distance it starts at (2 s measurement), side camera again.
 - Then run A vs run B (the more complex walks), as planned.
 - If the hover is not still: widen the dead band / check that no stick is sent while the user stands.

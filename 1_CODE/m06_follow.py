@@ -226,6 +226,7 @@ class Controller:
         self.max_yaw, self.use_forward, self.use_side = max_yaw, use_forward, use_side
         self.kd, self.smooth, self.search_s = kd, smooth, search_s     # all 0 = the 25.11 behaviour
         self.kd_fwd = kd_fwd                            # PD on DISTANCE (7.12, off): D on how fast her size changes
+        self.target_h = TARGET_H                        # wanted box height; Gabi's ladder sets it from the first 2 s (hold start distance)
         self.h_f = self.h_prev = None                   # smoothed box height (steps make the height jump) and the previous one
         self.dh = 0.0
         self.th_prev = None
@@ -280,7 +281,7 @@ class Controller:
             if self.kd_fwd > 0:                         # distance PD: smooth the height first (legs/steps), then D
                 self.h_f = h if self.h_f is None else 0.6 * self.h_f + 0.4 * h
                 h = self.h_f
-            h_err = TARGET_H - h
+            h_err = self.target_h - h
             if self.kd_fwd > 0:
                 if self.h_prev is not None and self.th_prev is not None and now - self.th_prev > 1e-3:
                     self.dh = 0.6 * self.dh + 0.4 * (h_err - self.h_prev) / (now - self.th_prev)

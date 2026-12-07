@@ -70,8 +70,8 @@ def load(path):
     return rows, events
 
 
-def stand(rows, W, H):
-    run = [r for r in rows if r["step"] == "STAND TEST" and r["running"]]
+def stand(rows, W, H, name="STAND TEST"):
+    run = [r for r in rows if r["step"] == name and r["running"]]
     if not run:
         return None
     held = [r for r in run if r["state"] == "FOLLOWING" and r["box"]]
@@ -86,8 +86,8 @@ def stand(rows, W, H):
     return out
 
 
-def steps(rows, events, W):
-    run = [r for r in rows if r["step"] == "STEP TEST" and r["running"]]
+def steps(rows, events, W, name="STEP TEST"):
+    run = [r for r in rows if r["step"] == name and r["running"]]
     if not run:
         return None
     t0, t1 = run[0]["t"], run[-1]["t"]
@@ -124,20 +124,27 @@ def main():
     W, H = frame_size(p)
     rows, events = load(p)
     lines = [f"# Gabi's ladder - {p.name}", "", f"Picture {W}x{H}. Measured from the drone log (the side video shows it from outside).", ""]
-    s = stand(rows, W, H)
-    if s:
-        lines += ["## STAND TEST (user still, drone should hover still)", "",
-                  "| seconds | following % | sticks busy % | drift x % | drift y % | size drift % |", "|---|---|---|---|---|---|",
-                  f"| {s['seconds']} | {s['following']} | {s['busy']} | {s.get('drift_x', '-')} | {s.get('drift_y', '-')} | {s.get('size', '-')} |",
-                  "", "Pass (first targets): following >= 95 %, sticks busy <= 10 %, drift x <= 5 %.", ""]
-    st = steps(rows, events, W)
-    if st:
-        ok = [x["settle"] for x in st if x["settle"] is not None]
-        lines += ["## STEP TEST (one step, stand still)", "", "| step | settle time s | overshoot % | following % |", "|---|---|---|---|"]
-        lines += [f"| {x['n']} | {x['settle'] if x['settle'] is not None else 'not settled'} | {x['overshoot']} | {x['following']} |" for x in st]
-        lines += ["", f"Settled {len(ok)}/{len(st)} steps; median settle {np.median(ok):.2f} s." if ok else f"Settled 0/{len(st)} steps.",
-                  "Pass (first targets): all steps settle, median <= 3 s, overshoot <= 15 %.", ""]
-    if not s and not st:
+    found = False
+    for label, sn, tn in (("level", "STAND TEST", "STEP TEST"), ("FROM ABOVE", "STAND ABOVE", "STEP ABOVE")):
+        s = stand(rows, W, H, sn)
+        if s:
+            found = True
+            lines += [f"## STAND - {label} (user still, drone should hover still)", "",
+                      "| seconds | following % | sticks busy % | drift x % | drift y % | size drift % |", "|---|---|---|---|---|---|",
+                      f"| {s['seconds']} | {s['following']} | {s['busy']} | {s.get('drift_x', '-')} | {s.get('drift_y', '-')} | {s.get('size', '-')} |",
+                      "", "Pass (first targets): following >= 95 %, sticks busy <= 10 %, drift x <= 5 %.", ""]
+        st = steps(rows, events, W, tn)
+        if st:
+            found = True
+            ok = [x["settle"] for x in st if x["settle"] is not None]
+            lines += [f"## STEP - {label} (one step, stand still)", "", "| step | settle time s | overshoot % | following % |", "|---|---|---|---|"]
+            lines += [f"| {x['n']} | {x['settle'] if x['settle'] is not None else 'not settled'} | {x['overshoot']} | {x['following']} |" for x in st]
+            lines += ["", f"Settled {len(ok)}/{len(st)} steps; median settle {np.median(ok):.2f} s." if ok else f"Settled 0/{len(st)} steps.",
+                      "Pass (first targets): all steps settle, median <= 3 s, overshoot <= 15 %.", ""]
+    hold = [e for _t, e in events if e.startswith("HOLD DISTANCE")]
+    if hold:
+        lines += ["Hold-the-start-distance targets: " + "; ".join(h.split(": ", 1)[1] for h in hold), ""]
+    if not found:
         lines.append("No STAND TEST / STEP TEST in this log.")
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / (p.stem + ".md")).write_text("\n".join(lines) + "\n", encoding="utf-8")
