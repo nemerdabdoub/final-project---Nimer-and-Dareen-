@@ -420,8 +420,10 @@ def main():
                 drone.stop()
             fps = 0.9 * fps + 0.1 / max(1e-3, now - t_prev) if n else 0.0
             t_prev = now
+            k_box = boxes.index(box) if box is not None and box in boxes else None          # 7.12: log the scores of the user box
             rows.append([round(t, 2), name, int(running), state, fol.user_id if box is not None else "",
-                         *(box or ["", "", "", ""]), round(yaw, 3), round(fwd, 3), round(side, 3), round(fps, 1), drone_batt])
+                         *(box or ["", "", "", ""]), round(yaw, 3), round(fwd, 3), round(side, 3), round(fps, 1), drone_batt,
+                         round(tsc[k_box], 2) if k_box is not None else "", round(scores[k_box], 2) if k_box is not None else ""])
             # ---- picture: boxes + guidance
             F.draw(fr, boxes, ids, box, "LOW_BATTERY" if low_batt else ("VIDEO_FROZEN" if frozen else state), fol.user_id, yaw, fwd, fps,
                    f"SESSION {step + 1}/{len(STEPS)}: {name}  {'RUNNING' if running else 'press SPACE to start'}"
@@ -573,7 +575,7 @@ def main():
         with open(cpath, "w", newline="") as f:
             w = csv.writer(f)
             w.writerow(["time_s", "step", "running", "state", "user_id", "x1", "y1", "x2", "y2", "yaw", "forward", "side",
-                        "fps", "drone_battery_pct"])
+                        "fps", "drone_battery_pct", "turban_score", "user_score"])
             w.writerows(rows)
             w.writerow([])
             w.writerow(["EVENTS"])

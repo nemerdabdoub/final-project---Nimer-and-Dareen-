@@ -1,5 +1,7 @@
 # Next field day - MUST-DO additions (7.12, Dareen + Claude). Read together with `M06_field_day_manual.md`.
 
+
+**7.12 after the Gabi meeting - priority on the field day:** Gabi's ladder first (steady hover, single steps, from above, side camera; `FLIGHT_DAY.bat` steps 3-5 are MUST). R1/R4/R7 come for free from those flights. R3/R6 postponed, R5 off.
 ## R1. Real-flight tracker test (not only the twin)
 Why: BoT-SORT was chosen on recorded clips and in the twin. A tracker choice must also be checked on REAL flight footage.
 1. **Automatic since 7.12:** `m06_follow.py` now saves a CLEAN video `<name>_raw.mp4` (no boxes/text, same frames the tracker saw) next to the annotated `<name>_follow.mp4`
@@ -15,7 +17,7 @@ Now: UNSURE (< 2 s lost) = slow turn toward the side she left (SEARCH_YAW 0.15),
 Test: walk out of frame left/right, count seconds until re-found; note it in the field note.
 **7.12:** `--search-lost` coded (slow turn on the spot, max one full turn, then hover; off by default). If the twin search test shows no harm: fly the out-of-frame test twice, without and with `--search-lost`, same walker, and compare the re-find time. Improvement for semester B (decide with Gabi): longer slow scan, then hold.
 
-## R3. Real HOTA / IDF1 inputs
+## R3. Real HOTA / IDF1 inputs - POSTPONED (7.12: Gabi asked for the ladder first; crossings only if time is left)
 Film the crossing scenes (3 people, clear ID swaps), 1-2 min each, so they can be labelled in CVAT with one track ID per person.
 
 ## R4. Final YOLO choice backed by real data (11n vs 11m)
@@ -25,7 +27,7 @@ Write all of these in the field note (one small table), then state the final cho
 - accuracy on real flight footage (follow % and wrong-person frames) if both models were flown.
 Claude: ask for these numbers at the end of the field day and fill the table.
 
-## R5. Catching him at the edge (idea, test in the twin FIRST)
+## R5. Catching him at the edge - stays OFF (twin 7.12: no effect)
 Now: yaw P-controller keeps him centred, max stick 0.25, loop delay ~0.5 s -> a fast walker leaves the picture before the drone catches up.
 Idea: stronger turn near the image edge + predict where he will be (`--predict` Smith predictor already exists, not flown yet; needs the measured yaw rate, test B3b).
 Steps: twin run with/without edge boost -> only if better, field test with `--predict` and a higher max yaw (0.3-0.4) -> numbers in the field note.
@@ -42,5 +44,5 @@ Drone ON THE GROUND, props not spinning, AUTO_TESTS running: pull the phone USB 
 Pass: the laptop shows VIDEO FROZEN and says "Video frozen. Hovering." within ~1 s. Note it in the field note. (`2_MILESTONES/M06_safety_and_control_quality_07.12.md`)
 After the flight: `python m06_control_quality.py <new logs>` -> centred %, off-centre, direction changes vs the 25.11 baseline.
 
-## R6. TrackEval (HOTA / IDF1) - later, needs R3
+## R6. TrackEval (HOTA / IDF1) - POSTPONED (needs R3)
 Not done yet. After the crossing clips are filmed: label with CVAT (one ID per person), then run TrackEval. Remind the user on every field day until done.

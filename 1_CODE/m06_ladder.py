@@ -64,7 +64,8 @@ def load(path):
             try:
                 rows.append(dict(t=float(r[0]), step=r[1], running=r[2] == "1", state=r[3],
                                  box=[float(v) for v in r[5:9]] if r[5] else None,
-                                 yaw=float(r[9] or 0), fwd=float(r[10] or 0)))
+                                 yaw=float(r[9] or 0), fwd=float(r[10] or 0),
+                                 turban=float(r[14]) if len(r) > 14 and r[14] else None))
             except ValueError:
                 break
     return rows, events
@@ -83,6 +84,9 @@ def stand(rows, W, H, name="STAND TEST"):
         cy = np.array([(r["box"][1] + r["box"][3]) / 2 / H for r in held])
         hh = np.array([(r["box"][3] - r["box"][1]) / H for r in held])
         out.update(drift_x=round(100 * cx.std(), 1), drift_y=round(100 * cy.std(), 1), size=round(100 * hh.std(), 1))
+    tb = [r["turban"] for r in held if r.get("turban") is not None]
+    if tb:                                     # flight test of the 7.12 turban colour fix (wider hue under lamps)
+        out["turban_seen"] = round(100 * sum(v >= 0.5 for v in tb) / len(tb), 1)
     return out
 
 
@@ -130,9 +134,10 @@ def main():
         if s:
             found = True
             lines += [f"## STAND - {label} (user still, drone should hover still)", "",
-                      "| seconds | following % | sticks busy % | drift x % | drift y % | size drift % |", "|---|---|---|---|---|---|",
-                      f"| {s['seconds']} | {s['following']} | {s['busy']} | {s.get('drift_x', '-')} | {s.get('drift_y', '-')} | {s.get('size', '-')} |",
-                      "", "Pass (first targets): following >= 95 %, sticks busy <= 10 %, drift x <= 5 %.", ""]
+                      "| seconds | following % | sticks busy % | drift x % | drift y % | size drift % | turban seen % |", "|---|---|---|---|---|---|---|",
+                      f"| {s['seconds']} | {s['following']} | {s['busy']} | {s.get('drift_x', '-')} | {s.get('drift_y', '-')} | {s.get('size', '-')} | {s.get('turban_seen', '-')} |",
+                      "", "Pass (first targets): following >= 95 %, sticks busy <= 10 %, drift x <= 5 %. Turban seen % = share of "
+                      "following frames with turban score >= 0.5 (flight test of the indoor colour fix).", ""]
         st = steps(rows, events, W, tn)
         if st:
             found = True
