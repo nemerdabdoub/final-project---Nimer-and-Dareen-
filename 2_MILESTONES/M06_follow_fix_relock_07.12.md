@@ -48,3 +48,22 @@ checked in code that they are really applied: max_frames_lost 30 / 90, ReID enco
 **Decision: keep the default BoT-SORT (memory 30, ReID off)** - simpler and no extra compute. A "no effect" result is reported.
 **What is left = keeping her in view / detected** (search turn, distance, camera tilt, YOLO misses) -> needs a real flight.
 Command: `python twin.py --video ... --labels ... --seconds 0 --colour --model yolo11m.pt --sweep-memory`.
+
+## The long gaps + the real indoor cause: turban colour under lamps (7.12, same day)
+**Gaps checked by eye** (`autorun_gaps_42-111s.jpg`): at 84-111 s Nimer stands centred and fully visible and the drone says
+LOST -> not turning, not detection: **recognition**.
+**Clothes alone cannot be the fix:** clothes score Nimer 0.50-0.57 vs strangers 0.25-0.47 (up to 0.58) - white/beige clothes
+like the lobby and other people -> "clothes decide" would pick strangers. Not done.
+**Turban colour measured** (`autorun_nimer_heads_indoor.jpg`, 12 frames): under the lobby lamps his red turban = **hue 8-11**
+(orange-red); our range was 165-179 -> score 0.00. Ranges tested (head score of the biggest person vs the others):
+hue 0-8 / 0-10 / 0-12 x saturation >= 130 / 160 / 190. Hue 0-12 picks the wooden walls; low saturation picks skin.
+| turban range | indoor auto run FOLLOWING (twin) | session 1 (labels) | hold-out | who was locked (every 2 s, by eye) |
+|---|---|---|---|---|
+| old 165-179 | 44.4 % | 78 %, 1 wrong, 0 false | 6/7, 0 false | Nimer |
+| **+ hue 0-8, S >= 190 (chosen)** | **73.0 %** | 78 % (same) | 6/7 (same) | **Nimer in every sample** (65 s = pilot's hand at the lens) |
+| + hue 0-10, S >= 160 | 75.0 % | 78 % (same) | 6/7 (same) | **a stranger at 86 s** -> rejected |
+**Decision:** flights use `m05.TURBAN_HSV_FLIGHT` (old range + hue 0-8, S >= 190): set in `session.py` and `m06_follow.py`.
+The M05 tables keep the old range (results stay reproducible).
+**Indoor auto run, all of today:** 29 % (old rules) -> 44 % (re-lock + re-confirm rule) -> **73 %** (indoor turban colour).
+**Limits:** one indoor clip (tuned on it -> the next flight is the real test); turning back and forth rose from 4.6 to 11 per min
+in the twin (more following = more turning; watch for wobble in flight); sampled every 2 s, not every frame.

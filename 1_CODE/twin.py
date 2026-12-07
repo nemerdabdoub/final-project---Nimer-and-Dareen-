@@ -41,7 +41,11 @@ import numpy as np
 HFOV, VIEW = 118.0, 0.60
 TURBAN_RANGES = {"default": [((165, 110, 70), (179, 255, 255))],
                  # 26.11: measured on session 1 (tuning clip): head covering hue 168-187 (wraps to 0-7)
-                 "wide": [((165, 110, 70), (179, 255, 255)), ((0, 110, 70), (7, 255, 255))]}
+                 "wide": [((165, 110, 70), (179, 255, 255)), ((0, 110, 70), (7, 255, 255))],
+                 # 7.12: measured on the 25.11 indoor auto run: Nimer's red turban under the lobby lamps = hue 8-11 (orange-red),
+                 # outside 165-179 -> score 0. Strong saturation keeps skin / wooden walls out (tested 0-8/10/12 x S130/160/190).
+                 "indoor8": m05.TURBAN_HSV_FLIGHT,                 # = the flight setting since 7.12
+                 "indoor10": [((165, 110, 70), (179, 255, 255)), ((0, 160, 40), (10, 255, 255))]}
 OUT = Path(__file__).resolve().parent.parent / "3_EVIDENCE" / "twin"
 
 
@@ -219,6 +223,7 @@ def main():
     ap.add_argument("--tracker", default="botsort", help="botsort bytetrack ocsort deepocsort fasttrack tracktrack")
     ap.add_argument("--sweep-trackers", action="store_true", help="all 6 Ultralytics trackers with the other settings fixed")
     ap.add_argument("--no-relock", action="store_true", help="old rule: only the turban can take a new tracker ID")
+    ap.add_argument("--sweep-turban", action="store_true", help="turban colour range default / indoor8 / indoor10 (7.12)")
     ap.add_argument("--sweep-memory", action="store_true", help="BoT-SORT memory 30/60/90 + ReID on/off (7.12)")
     ap.add_argument("--sweep-relock", action="store_true", help="fix A old vs new (7.12): relock off / on")
     ap.add_argument("--out", default="", help="CSV name in 3_EVIDENCE/twin")
@@ -247,6 +252,8 @@ def main():
         tries += [dict(b, colour=True, clothes_thr=t) for t in (0.40, 0.50)]
         tries += [dict(b, colour=True, turban="wide"), dict(b, colour=True, imgsz=800)]
         tries += [dict(b, colour=True, model="yolo11m.pt"), dict(b, colour=False, model="yolo11m.pt")]
+    if a.sweep_turban:                                # 7.12: indoor turban colour range
+        tries = [dict(base, show=False, turban=t) for t in ("default", "indoor8", "indoor10")]
     if a.sweep_memory:                                # 7.12: tracker memory (track_buffer) and ReID, BoT-SORT
         tries = [dict(base, show=False, tracker=t) for t in
                  ("botsort", "trackers/botsort_buf60", "trackers/botsort_buf90", "trackers/botsort_reid", "trackers/botsort_reid_buf60")]

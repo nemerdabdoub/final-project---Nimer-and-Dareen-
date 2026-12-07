@@ -275,6 +275,7 @@ def main():
 
     model = m05.load_model(a.model)
     m05.HEAD_PART = a.head                                     # used by the hybrid pick and the user score
+    m05.TURBAN_HSV = m05.TURBAN_HSV_FLIGHT                     # 7.12: indoor turban colour too
     fol, ctl = Follower(guarded=not a.old_switch), Controller(a.max_yaw, a.forward, a.predict, a.delay, a.yaw_rate, use_side=a.side)
     OUT.mkdir(parents=True, exist_ok=True)
     name = ((Path(a.video).stem if a.video else time.strftime("live_%Y%m%d_%H%M%S")) + ("_colour" if a.colour else "")

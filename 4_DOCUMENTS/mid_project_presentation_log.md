@@ -141,6 +141,8 @@ as a second characteristic that also gives the distance to the user.
 
 - 7.12: tracker memory (30/60/90 frames) and ReID on/off: no effect on 3 clips → keep default BoT-SORT; remaining losses = user not detected for 10-30 s.
 
+- 7.12: indoor follow 29 → 44 → 73 % in the twin (re-lock rules, then turban colour measured under lamps: hue 8-11 → flight range + hue 0-8, S≥190); outdoor unchanged, 0 strangers locked (`M06_follow_fix_relock_07.12.md`).
+
 ## 4. Method and decisions (the "why")
 - 22.11 M05 data: 4 clips from 20.11 (3 with the actor in a purple-red turban, 1 without, for false alarms), about
   1 frame/s, 152 frames, classes `user` and `person`, brightness 1.0 and 0.35 (low-light stand-in).
@@ -201,6 +203,8 @@ as a second characteristic that also gives the distance to the user.
 - 25.11 Live enrolment test: with a window behind the user the turban looked black and the user was never picked (score 0.3-0.48, no false pick); with light on her face + camera higher: FOLLOWING 100%, USER ~0.9. Rule: sun behind the drone, view from slightly above.
 
 - 7.12: indoor follow failures traced to one too-strict rule in `Follower` (only the turban could take back a new tracker number); first fix made it worse (11 %), timeline showed why, fixed.
+
+- 7.12: 'clothes decide' rejected by measurement (user 0.50-0.57 vs strangers up to 0.58); hue 0-10 rejected (locked a stranger) → hue 0-8 kept.
 
 ## 7. Teamwork and tools
 - Shared GitHub repo; a GitHub action @mentions the partner on every push; `UPDATES.md` log; a live "Project updates"

@@ -53,6 +53,7 @@ Drone: DJI Neo, controlled from the PC by mirroring the DJI Fly app on an Androi
 - **26.11 (night):** twin scored against hand labels (session 1 + hold-out session 2): YOLO11m/26m 78–80 % right when in view vs
   11n 71 %, 0 false picks / 239; colour range / clothes threshold no effect; 6 trackers tied → keep BoT-SORT. Flights should
   move to YOLO11m (rule met: 18–21 FPS on battery) — to confirm with Nimer. `2_MILESTONES/M06_twin_accuracy_and_trackers_26.11.md`.
+- **7.12 (Dareen):** follow fix in `m06_follow.py` (re-lock by position, old number back, turban re-confirm only with others) + flight turban range `m05.TURBAN_HSV_FLIGHT` (+ hue 0-8, S>=190: indoor lamps make the turban orange-red) -> twin indoor auto run FOLLOWING 29 -> 44 -> 73 %, outdoor/hold-out unchanged, 0 strangers. Tracker memory/ReID: no effect (keep default). All 3 earlier project books read (same lost-ID problem). `2_MILESTONES/M06_follow_fix_relock_07.12.md`, code map `2_MILESTONES/CODE_MAP_simple.md`. Not flown yet: field day before 12.12 (FOLLOW >= 80 %, 0 wrong person; crossings; from above).
 - M06 user tracking — due 7.12. Started 22.11: `1_CODE/m06_track.py` (YOLO11n + ByteTrack/BoT-SORT + turban, old-vs-new
   comparison, dry-run distance controller). New footage 22.11 (Med Faculty, bikes): `2_MILESTONES/filming_22.11_bikes_med_faculty.md`.
 
