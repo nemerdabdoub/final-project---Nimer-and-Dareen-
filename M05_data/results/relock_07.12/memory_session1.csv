@@ -1,0 +1,6 @@
+tracker,model,imgsz,turban,clothes_thr,max_yaw,k_yaw,search,predict,side,colour,relock,following_%,mean_off_centre,people_in_view_%,yaw_flips_per_min,turned_deg,lock_changes,relocks,frames,right,wrong,missed,user_outside_view,ok_none,false_pick,right_%_in_view
+botsort,yolo11m.pt,640,default,0.45,0.3,0.6,True,False,False,True,True,22.3,0.308,41.7,4.2,139.0,10,0,3751,32,1,8,12,98,0,78.0
+trackers/botsort_buf60,yolo11m.pt,640,default,0.45,0.3,0.6,True,False,False,True,True,22.3,0.308,41.7,4.2,139.0,10,0,3751,32,1,8,12,98,0,78.0
+trackers/botsort_buf90,yolo11m.pt,640,default,0.45,0.3,0.6,True,False,False,True,True,22.3,0.308,41.7,4.2,139.0,10,0,3751,32,1,8,12,98,0,78.0
+trackers/botsort_reid,yolo11m.pt,640,default,0.45,0.3,0.6,True,False,False,True,True,22.3,0.308,42.7,4.2,140.0,10,0,3751,32,1,8,12,98,0,78.0
+trackers/botsort_reid_buf60,yolo11m.pt,640,default,0.45,0.3,0.6,True,False,False,True,True,22.3,0.308,42.8,4.2,140.0,10,0,3751,32,1,8,12,98,0,78.0

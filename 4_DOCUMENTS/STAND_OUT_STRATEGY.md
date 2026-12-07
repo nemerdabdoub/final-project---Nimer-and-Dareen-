@@ -48,6 +48,8 @@ Course rules that decide points:
 
 Their own future-work lists: remote (out-of-sight) target with memory/map, and obstacles to the drone itself.
 
+**Read again 7.12 (all 3 books, Dareen):** Team A = Technion ECE CRML lab (Winter 2026). Their main tracking finding: "ByteTrack halts tracking on temporal occlusions and drone movement" -> new ID; fix = wait 10 frames, score candidates by template matching (20 saved images, scale/rotation/occlusion pre-processing) + distance to the predicted spot, fallback = type the ID by hand; evaluated "from empirical observations". Team B: when lost -> waiting state, resumes when seen (by eye, 30 runs). **Team C** (Hanan & Weinstein, TAU project 2488, Hebrew book): coloured user/target/obstacles (LAB/HSV) + OpenCV KCF tracker + PD; reports ~100 % user tracking = frames the tracker returned a box on their own videos, not checked against labels / wrong-person. **Our answer to the same problem:** 3 layers (detector -> BoT-SORT with Kalman + camera-motion compensation -> our identity rules: turban + clothes, guarded switch, re-lock by position, old number back), each measured old vs new on hand labels + hold-out (`2_MILESTONES/M06_follow_fix_relock_07.12.md`).
+
 ## 3. Our edge: eight things to show at every stage
 
 1. **Measured, not observed.** Every claim = number + data size + baseline + uncertainty.

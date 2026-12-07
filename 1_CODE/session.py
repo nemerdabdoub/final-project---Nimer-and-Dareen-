@@ -117,6 +117,7 @@ def main():
     a = ap.parse_args()
     import lap  # noqa: F401
     m05.HEAD_PART = F.HEAD_DEFAULT
+    m05.TURBAN_HSV = m05.TURBAN_HSV_FLIGHT                    # 7.12: indoor turban colour too
     model = m05.load_model(a.model)
     from drone_interface import Drone
     drone = Drone().__enter__()

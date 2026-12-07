@@ -1,10 +1,10 @@
 # M06 meeting checklist (Mon 7.12.26)
 
 ## A. Tonight (6.12) - results from the flight logs
-- [ ] `cd 1_CODE` then `python m06_loss_recovery.py ..\3_EVIDENCE\m06_tracking\*_follow.csv --out ..\M05_data\results\m06_loss_recovery_06.12\flight_table.md --csv ..\M05_data\results\m06_loss_recovery_06.12\flight.csv`
+- [x] (done 6.12, real flights in `flight_table.md`) `cd 1_CODE` then `python m06_loss_recovery.py ..\3_EVIDENCE\m06_tracking\*_follow.csv --out ..\M05_data\results\m06_loss_recovery_06.12\flight_table.md --csv ..\M05_data\results\m06_loss_recovery_06.12\flight.csv`
 - [ ] Open the table: note known %, losses, recovery median/max, longest unbroken (use the 25.11 auto run and the 60 s follow)
-- [ ] Watch the ~5 s gap in the 60 s walk video: who/what caused it (write the time + cause)
-- [ ] Pick ONE demo video (full automatic run), check it plays
+- [x] (6.12: user walked out of the picture; woman in view correctly not picked) Watch the ~5 s gap in the 60 s walk video: who/what caused it (write the time + cause)
+- [x] (6.12: live_20261125_162446 + auto run 184201, see M06_video_check_06.12.md) Pick ONE demo video (full automatic run), check it plays
 
 ## B. Bring / show
 - [ ] `2_MILESTONES/M06_summary_draft_7.12.md` (one page) + loss/recovery table

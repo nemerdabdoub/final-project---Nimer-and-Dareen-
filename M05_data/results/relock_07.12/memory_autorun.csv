@@ -1,0 +1,6 @@
+tracker,model,imgsz,turban,clothes_thr,max_yaw,k_yaw,search,predict,side,colour,relock,following_%,mean_off_centre,people_in_view_%,yaw_flips_per_min,turned_deg,lock_changes,relocks,frames
+botsort,yolo11m.pt,640,default,0.45,0.3,0.6,True,False,False,True,True,44.4,0.241,77.3,4.6,-211.0,5,2,2300
+trackers/botsort_buf60,yolo11m.pt,640,default,0.45,0.3,0.6,True,False,False,True,True,44.4,0.241,77.3,4.6,-211.0,5,2,2300
+trackers/botsort_buf90,yolo11m.pt,640,default,0.45,0.3,0.6,True,False,False,True,True,44.4,0.241,77.3,4.6,-211.0,5,2,2300
+trackers/botsort_reid,yolo11m.pt,640,default,0.45,0.3,0.6,True,False,False,True,True,44.4,0.241,77.4,4.6,-211.0,5,2,2300
+trackers/botsort_reid_buf60,yolo11m.pt,640,default,0.45,0.3,0.6,True,False,False,True,True,44.4,0.241,77.4,4.6,-211.0,5,2,2300

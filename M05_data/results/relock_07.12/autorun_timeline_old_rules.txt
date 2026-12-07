@@ -1,0 +1,22 @@
+  t=   0.0 FOLLOWING user=1 ids=[1] sc=[0.5] colour_pick=yes
+  t=  10.4 UNSURE    user=1 ids=[1] sc=[0.42] colour_pick=no
+  t=  37.8 FOLLOWING user=1 ids=[1] sc=[0.48] colour_pick=yes
+  t=  42.1 UNSURE    user=1 ids=[] sc=[] colour_pick=no
+  t=  42.2 FOLLOWING user=1 ids=[1] sc=[0.2] colour_pick=no
+  t=  42.4 UNSURE    user=1 ids=[] sc=[] colour_pick=no
+  t=  42.5 FOLLOWING user=1 ids=[1] sc=[0.21] colour_pick=no
+  t=  42.6 UNSURE    user=1 ids=[] sc=[] colour_pick=no
+  t=  44.5 LOST      user=1 ids=[] sc=[] colour_pick=no
+  t=  54.6 FOLLOWING user=3 ids=[3] sc=[0.65] colour_pick=yes
+  t=  59.4 UNSURE    user=3 ids=[] sc=[] colour_pick=no
+  t=  60.5 FOLLOWING user=3 ids=[3] sc=[0.26] colour_pick=no
+  t=  64.3 UNSURE    user=3 ids=[] sc=[] colour_pick=no
+  t=  64.9 FOLLOWING user=3 ids=[3] sc=[0.16] colour_pick=no
+  t=  65.3 UNSURE    user=3 ids=[] sc=[] colour_pick=no
+  t=  65.4 FOLLOWING user=3 ids=[3] sc=[0.16] colour_pick=no
+  t=  77.3 UNSURE    user=3 ids=[] sc=[] colour_pick=no
+  t=  79.2 LOST      user=3 ids=[] sc=[] colour_pick=no
+  t= 110.0 FOLLOWING user=50 ids=[50] sc=[0.6] colour_pick=yes
+  t= 128.2 UNSURE    user=50 ids=[] sc=[] colour_pick=no
+  t= 130.1 LOST      user=50 ids=[] sc=[] colour_pick=no
+{'following_%': 29.4, 'mean_off_centre': 0.294, 'people_in_view_%': 77.3, 'yaw_flips_per_min': 3.3, 'turned_deg': -217.0, 'lock_changes': 2, 'relocks': 0, 'frames': 2300, '_W': 1080}

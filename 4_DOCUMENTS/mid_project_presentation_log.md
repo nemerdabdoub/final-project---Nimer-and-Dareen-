@@ -133,6 +133,16 @@ as a second characteristic that also gives the distance to the user.
 
 - 26.11: digital twin vs hand labels — right % when the user is in view: YOLO11n 71 %, YOLO11m 78 %, YOLO26m 80 % (hold-out 5/7 vs 6/7), 0 false picks / 239; 6 trackers tied (73–78 %), BoT-SORT kept (fewest wrong). `2_MILESTONES/M06_twin_accuracy_and_trackers_26.11.md`
 
+- 6.12: losses + recovery in real flights (25.11): short losses recover in 0.2–0.5 s; best unbroken 25 s (60 s not met yet); one 23 s loss = user centred in view but NOT recognised (turban 0.00 indoors; corrected after checking the video, `auto_follow_every5s.jpg`). `M05_data/results/m06_loss_recovery_06.12/flight_table.md`
+
+- 6.12: the longest offline loss (5 s, 60 s clip) = user walked out of the picture; the other person in view was correctly not picked (0 false picks). Frames `M05_data/results/m06_loss_recovery_06.12/gap_161951_19-25s.jpg` (good slide).
+
+- 7.12: follow fix — re-lock by position + re-confirm only when others are in view; twin indoor auto run FOLLOWING 29 → 44 %, outdoor unchanged, 0 false picks (`M06_follow_fix_relock_07.12.md`).
+
+- 7.12: tracker memory (30/60/90 frames) and ReID on/off: no effect on 3 clips → keep default BoT-SORT; remaining losses = user not detected for 10-30 s.
+
+- 7.12: indoor follow 29 → 44 → 73 % in the twin (re-lock rules, then turban colour measured under lamps: hue 8-11 → flight range + hue 0-8, S≥190); outdoor unchanged, 0 strangers locked (`M06_follow_fix_relock_07.12.md`).
+
 ## 4. Method and decisions (the "why")
 - 22.11 M05 data: 4 clips from 20.11 (3 with the actor in a purple-red turban, 1 without, for false alarms), about
   1 frame/s, 152 frames, classes `user` and `person`, brightness 1.0 and 0.35 (low-light stand-in).
@@ -155,6 +165,7 @@ as a second characteristic that also gives the distance to the user.
   `AUTO_TESTS.bat` / `AUTO_TESTS_SHORT_LOWBATT.bat` → `--model yolo11m.pt`.
 
 ## 5. Demos and visuals we can show
+- 6.12: demo choice after checking all videos: `live_20261125_162446_follow.mp4` (outdoor follow, 30 s) + auto run 184201 (1:05–1:35); simulator runs not shown as flights. `2_MILESTONES/M06_video_check_06.12.md`
 - 12.11 flight video of the six moves (M03).
 - 22.11 `3_EVIDENCE/m05_user_detection/M05_frames.mp4` and `M05_frames_suggested_boxes.mp4` (152 frames, 76 s, boxes drawn).
 - 22.11 Two comparison screenshots: colour only picks a purple-red sofa, YOLO + colour picks the actor.
@@ -190,6 +201,11 @@ as a second characteristic that also gives the distance to the user.
 - 25.11 No automatic emergency landing (only the thumb on the phone) → **FORCE LAND**: `/force_land` / `FORCE_LAND.bat` makes every running script release the sticks and run the checked 2-step landing; sim test 0 stick commands after the order (real-drone table test open).
 - 25.11 Backlight can't be fixed from a clip simulator (no sideways moves) → top-down **orbit simulator** `m07_orbit_sim.py`: orbit radius error 0.05 m, user centred ±1°, sun-fix from backlit in ~15 s (sim, V_MAX assumed).
 - 25.11 Live enrolment test: with a window behind the user the turban looked black and the user was never picked (score 0.3-0.48, no false pick); with light on her face + camera higher: FOLLOWING 100%, USER ~0.9. Rule: sun behind the drone, view from slightly above.
+
+- 7.12: indoor follow failures traced to one too-strict rule in `Follower` (only the turban could take back a new tracker number); first fix made it worse (11 %), timeline showed why, fixed.
+
+- 7.12: 'clothes decide' rejected by measurement (user 0.50-0.57 vs strangers up to 0.58); hue 0-10 rejected (locked a stranger) → hue 0-8 kept.
+- 7.12: 2-page plain tracking update for the meeting (`4_DOCUMENTS/Project3760_tracking_update_7.12.pdf`) - chart indoor 29 -> 44 -> 73 %, dropped ideas, next steps.
 
 ## 7. Teamwork and tools
 - Shared GitHub repo; a GitHub action @mentions the partner on every push; `UPDATES.md` log; a live "Project updates"
