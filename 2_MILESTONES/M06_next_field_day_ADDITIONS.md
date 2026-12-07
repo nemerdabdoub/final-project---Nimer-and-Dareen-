@@ -12,7 +12,8 @@ Why: BoT-SORT was chosen on recorded clips and in the twin. A tracker choice mus
 
 ## R2. Out-of-frame behaviour (the drone does not search far)
 Now: UNSURE (< 2 s lost) = slow turn toward the side she left (SEARCH_YAW 0.15), LOST (>= 2 s) = hover. No forward/back search.
-Test: walk out of frame left/right, count seconds until re-found; note it in the field note. Improvement for semester B (decide with Gabi): longer slow scan, then hold.
+Test: walk out of frame left/right, count seconds until re-found; note it in the field note.
+**7.12:** `--search-lost` coded (slow turn on the spot, max one full turn, then hover; off by default). If the twin search test shows no harm: fly the out-of-frame test twice, without and with `--search-lost`, same walker, and compare the re-find time. Improvement for semester B (decide with Gabi): longer slow scan, then hold.
 
 ## R3. Real HOTA / IDF1 inputs
 Film the crossing scenes (3 people, clear ID swaps), 1-2 min each, so they can be labelled in CVAT with one track ID per person.

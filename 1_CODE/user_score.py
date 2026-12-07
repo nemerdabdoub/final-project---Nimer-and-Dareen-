@@ -81,3 +81,47 @@ def colour_similarity(template, img, box):
     if template is None or c is None:
         return 0.0
     return float(1.0 - cv2.compareHist(template, colour_feat(c), cv2.HISTCMP_BHATTACHARYYA))
+
+
+# ---- APPEARANCE GALLERY (7.12, off by default): many views of the user instead of one averaged template ----
+# Team A (Technion) kept ~20 saved images of the user and matched candidates against them; industry follow-me trackers keep
+# a gallery of appearance views that is UPDATED ONLINE ONLY WHILE THE IDENTITY IS CERTAIN (here: the turban confirms her),
+# so the gallery learns her back / side / other light without learning a stranger. Score = mean of the best 3 matches
+# (one lucky view does not decide). Kept diverse: a new view almost equal to a stored one is skipped.
+class Gallery:
+    def __init__(self, n_max=20, add_every_s=1.0, min_turban=0.5, same=0.9, top_k=3):
+        self.views, self.n_max, self.every, self.min_turban, self.same, self.k = [], n_max, add_every_s, min_turban, same, top_k
+        self.t_add = None
+        self.added = 0
+
+    @staticmethod
+    def _sim(a, b):
+        import cv2
+        return float(1.0 - cv2.compareHist(a, b, cv2.HISTCMP_BHATTACHARYYA))
+
+    def add_feat(self, f):
+        if any(self._sim(f, v) >= self.same for v in self.views):
+            return False                                   # nearly the same view already stored
+        self.views.append(f)
+        if len(self.views) > self.n_max:
+            self.views.pop(1)                              # keep the first (take-off) view, drop the oldest learned one
+        self.added += 1
+        return True
+
+    def maybe_add(self, img, box, turban_score, t, others_close=False):
+        """add a view of the followed user only when the turban confirms her and nobody overlaps her box"""
+        if turban_score < self.min_turban or others_close or (self.t_add is not None and t - self.t_add < self.every):
+            return False
+        c = body_crop(img, box)
+        if c is None:
+            return False
+        self.t_add = t
+        return self.add_feat(colour_feat(c))
+
+    def similarity(self, img, box):
+        c = body_crop(img, box)
+        if not self.views or c is None:
+            return 0.0
+        f = colour_feat(c)
+        s = sorted((self._sim(f, v) for v in self.views), reverse=True)[:self.k]
+        return sum(s) / len(s)

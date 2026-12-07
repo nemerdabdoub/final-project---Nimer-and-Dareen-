@@ -24,7 +24,7 @@ import cv2
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import m05
 import m06_follow as F
-from user_score import user_scores, body_crop, colour_feat, colour_similarity
+from user_score import user_scores, body_crop, colour_feat, colour_similarity, Gallery
 import numpy as np
 from command_delay_test import small_grey, shift_px
 
@@ -111,6 +111,10 @@ def main():
     ap.add_argument("--auto-advance", action="store_true", help="simulator test only: SPACE pressed by itself")
     ap.add_argument("--auto", action="store_true",
                     help="AUTOMATIC: 10 s countdown -> take off -> climb to ~1.5 m -> TURN -> FOLLOW -> SIDE -> land")
+    ap.add_argument("--kd", type=float, default=0.0, help="PD: D gain on the off-centre speed (0 = P only, as flown 25.11)")
+    ap.add_argument("--smooth", type=float, default=0.0, help="smooth the user position (0 = off)")
+    ap.add_argument("--gallery", action="store_true", help="appearance gallery: up to 20 clothes views learned while the turban confirms her")
+    ap.add_argument("--search-lost", action="store_true", help="when LOST: slow turn on the spot toward her side, max one full turn, then hover")
     ap.add_argument("--no-freeze-stop", action="store_true", help="switch OFF the frozen-picture hover (on by default since 7.12)")
     ap.add_argument("--low-battery", type=int, default=F.LOW_BATTERY, help="stop following at this drone battery %% (default 30)")
     ap.add_argument("--only", default="", help='auto steps to run, e.g. "FOLLOW TEST,ORBIT TEST" (default: TURN, FOLLOW, SIDE, ORBIT)')
@@ -132,6 +136,8 @@ def main():
     fol, ctl = F.Follower(), None
     fps, t_prev, n = 0.0, time.perf_counter(), 0
     drone_batt, low_batt = "", False
+    said_lost = {"on": False}
+    gal = Gallery() if a.gallery else None             # appearance gallery (7.12, off by default)
     watch, frozen = F.FrozenWatch(freeze_s=1e9 if a.no_freeze_stop else F.FREEZE_S), False   # frozen-picture stop (7.12)
     pulses, pend = [], None                    # automatic turns: [(t_start, yaw, seconds, label)], delay watch
     busy = {"txt": ""}
@@ -160,7 +166,8 @@ def main():
         name, mode = STEPS[k][0], STEPS[k][1]
         running, step_t0 = True, time.perf_counter()
         fol = F.Follower()
-        ctl = F.Controller(a.max_yaw, mode in ("FOLLOW", "SIDE", "ORBIT"), use_side=(mode == "SIDE"))
+        ctl = F.Controller(a.max_yaw, mode in ("FOLLOW", "SIDE", "ORBIT"), use_side=(mode == "SIDE"),
+                           kd=a.kd, smooth=a.smooth, search_s=F.SEARCH_FULL_S if a.search_lost else 0.0)
         pulses = []
         now = time.perf_counter()
         if mode == "ABOVE" and real:
@@ -227,6 +234,7 @@ def main():
             ids = r.boxes.id.cpu().numpy().astype(int).tolist() if r.boxes.id is not None else [None] * len(boxes)
             mask = m05.turban_mask(fr)
             scores = user_scores(mask, boxes)
+            tsc = list(scores)                                 # turban-only score (gallery update rule)
             colour_box = m05.hybrid_user(mask, boxes)
             if want_enrol["on"] and boxes:                     # "this is me": the only person (or the clearest turban)
                 k_e = 0 if len(boxes) == 1 else max(range(len(boxes)), key=lambda j: scores[j])
@@ -234,6 +242,8 @@ def main():
                     c = body_crop(fr, boxes[k_e])
                     if c is not None:
                         enrol.append(colour_feat(c))
+                        if gal is not None:
+                            gal.add_feat(enrol[-1])
                         del enrol[:-5]
                         tmpl["t"] = np.mean(enrol, 0).astype(np.float32)
                         if ids[k_e] is not None:
@@ -242,10 +252,14 @@ def main():
                         print(f"  enrolled view {len(enrol)} (id {ids[k_e]})")
                 want_enrol["on"] = False
             if tmpl["t"] is not None and boxes:                # combined score decides who the user is
-                scores = [(ts + colour_similarity(tmpl["t"], fr, b)) / 2 for ts, b in zip(scores, boxes)]
+                scores = [(ts + (gal.similarity(fr, b) if gal is not None else colour_similarity(tmpl["t"], fr, b))) / 2
+                          for ts, b in zip(scores, boxes)]
                 k_b = max(range(len(boxes)), key=lambda j: scores[j])
                 colour_box = boxes[k_b] if scores[k_b] >= COLOUR_MIN else None
             box, state = fol.update(t, boxes, ids, colour_box, scores)
+            if gal is not None and state == "FOLLOWING" and box is not None and box in boxes:
+                k_u = boxes.index(box)
+                gal.maybe_add(fr, box, tsc[k_u], t, others_close=any(m05.iou(b, box) > 0 for j, b in enumerate(boxes) if j != k_u))
             if real and n % 30 == 0:
                 try:
                     pb = drone.battery_percent()
@@ -268,7 +282,13 @@ def main():
                     if near_other or near_user:            # SAFETY: people close -> only turning on the spot is allowed
                         fwd = side = 0.0
                         say("Someone close. Holding position.")
-                    if state == "FOLLOWING" or (state == "UNSURE" and yaw):
+                    if ctl.search_ended and not said_lost["on"]:
+                        said_lost["on"] = True
+                        events.append((round(t, 2), "SEARCH: one full turn, not found - hover"))
+                        say("Lost you. Hovering.")
+                    if state == "FOLLOWING":
+                        said_lost["on"] = False
+                    if state == "FOLLOWING" or (state in ("UNSURE", "LOST") and yaw):   # LOST yaw only with --search-lost
                         drone.send_speeds(forward=fwd if state == "FOLLOWING" else 0.0,
                                           right=side if state == "FOLLOWING" else 0.0, yaw_cw=yaw)
                     else:

@@ -39,6 +39,22 @@ Script `1_CODE/m06_control_quality.py`, table `M05_data/results/control_quality_
 - These numbers are the baseline for the next flight (same script on the new logs).
 **Limits:** 7 runs, 2.5-34 s of following each; flown with YOLO11n and max yaw 0.2 (the next flights use 11m and 0.25).
 
-## 3. Smoother turning (twin) - NOT RUN YET
-Planned: twin on the indoor auto run + the 60 s walk, settings baseline / smoothed position / delay prediction / both;
-measure following %, direction changes per minute, off-centre. Takes ~35-45 min on charger (longer on battery).
+## 3. Three improvements CODED 7.12 (all OFF by default; twin test after the meeting, on charger)
+Each is a switch in `m06_follow.py`, `session.py` (AUTO_TESTS) and `twin.py`; nothing changes in a flight until the twin shows a gain.
+| what | why (where it comes from) | switch | twin test |
+|---|---|---|---|
+| **PD controller** (D = reacts to how FAST she moves off-centre) | part of our design; Team C used PD; damps the overshoot caused by the 0.5 s delay | `--kd 0.1` | `--sweep-control`: P / smoothing 0.5 / PD 0.1 / PD 0.2 / prediction / PD + prediction |
+| **Smoothed position** | removes box jitter (standard before a controller) | `--smooth 0.5` | same sweep |
+| **Search when lost**: slow turn ON THE SPOT toward the side she left, max one full turn (~27 s), then hover + "Lost you. Hovering." | the plan line "losses + recovery"; Team A/B only waited; commercial follow-me drones search | `--search-lost` | `--sweep-search`: hover vs search |
+| **Appearance gallery**: up to 20 clothes views, learned ONLY while the turban confirms her and nobody overlaps her box; score = mean of the best 3 | Team A kept ~20 images of the user; industry trackers update appearance online only when identity is certain - stricter than Team A (they saved views without a confirmation rule) | `--gallery` | `--sweep-gallery` on session 1 + hold-out (labels: wrong-person frames must stay 0) + indoor auto run |
+Also fixed: the twin now gives the controller its VIDEO time (before, the delay prediction used the computer clock, wrong when the twin runs slower than real time) -> earlier twin results with `--predict` are not comparable.
+Smoke test (25 s of session 1, all switches on): runs, gallery learned 10 views. Real results: not yet.
+
+**Safety of the search (industry practice, what we do):** only yaw on the spot (no climb, no forward/side: the Neo has no obstacle
+sensors), time limit one turn, stops at once when found / low battery / frozen video / Esc / FORCE_LAND, voice tells the user,
+only after she was followed once (not before the first lock), pilot holds the phone in Manual Control. Not done: climbing to see
+more (indoor ceiling, people) and flying above head height - **ask Gabi**; flying at ~2.5 m with the camera tilted down
+(`gimbal.py`) is the "from above" test that is already planned, and it also keeps the drone above people's heads.
+
+**Time estimates for the twin tests (YOLO11m, GPU env):** control sweep 6 settings x 2 clips ~45 min on charger / ~65 min on battery;
+gallery 2 x 3 clips ~25 / ~35 min; search 2 x 2 clips ~15 / ~20 min. All together in parallel ~1.5 h on charger (~2 h+ on battery).

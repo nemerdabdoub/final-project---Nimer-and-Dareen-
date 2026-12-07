@@ -19,6 +19,7 @@ Score per run: % of frames FOLLOWING (user locked), mean |off-centre|, oscillati
   python twin.py --video ... --labels ... --seconds 0 --colour --sweep-trackers   (all 6 trackers vs hand labels)
   python twin.py --video ... --labels ... --seconds 0 --colour --model yolo11m.pt --sweep-relock   (fix A old vs new, 7.12)
   python twin.py --video ... --labels ... --seconds 0 --colour --model yolo11m.pt --sweep-memory   (tracker memory + ReID, 7.12)
+  python twin.py --video ... --seconds 0 --colour --model yolo11m.pt --turban indoor8 --sweep-control / --sweep-gallery / --sweep-search (7.12)
   options: --model yolo11m.pt  --imgsz 800  --turban wide  --clothes-thr 0.40  --colour
   options: --k-yaw 0.6  --predict  --no-search  --side  --delay 0.5  --yaw-rate 90  --tau 0.3  --seconds 60  --show
 Limits (honest): people in the clip do not react to the drone; sideways / forward motion is only approximated; numbers
@@ -35,7 +36,7 @@ import cv2
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import m05
 import m06_follow as F
-from user_score import user_scores, body_crop, colour_feat, colour_similarity
+from user_score import user_scores, body_crop, colour_feat, colour_similarity, Gallery
 import numpy as np
 
 HFOV, VIEW = 118.0, 0.60
@@ -94,7 +95,9 @@ def run(video, model, s):
     m05.TURBAN_HSV = TURBAN_RANGES[s.get("turban", "default")]
     thr = s.get("clothes_thr", 0.45)
     fol = F.Follower(relock=s.get("relock", True))
-    ctl = F.Controller(s["max_yaw"], False, s["predict"], s["delay"], s["yaw_rate"], use_side=s["side"], edge_extra=s.get("edge_extra", 0.0))
+    ctl = F.Controller(s["max_yaw"], False, s["predict"], s["delay"], s["yaw_rate"], use_side=s["side"], edge_extra=s.get("edge_extra", 0.0),
+                       kd=s.get("kd", 0.0), smooth=s.get("smooth", 0.0), search_s=F.SEARCH_FULL_S if s.get("search_lost") else 0.0)
+    gal = Gallery() if s.get("gallery") else None
     model.predictor = None                            # fresh tracker per run
     i, n, foll, inview, sum_x, flips, last_sign = 0, 0, 0, 0, 0.0, 0, 0
     enrol, tmpl = [], None
@@ -111,6 +114,7 @@ def run(video, model, s):
             ids = r.boxes.id.cpu().numpy().astype(int).tolist() if r.boxes.id is not None else [None] * len(boxes)
             mask = m05.turban_mask(v)
             scores = user_scores(mask, boxes)
+            tsc = list(scores)                                    # turban-only score per box (gallery update rule)
             colour_box = m05.hybrid_user(mask, boxes)
             if s.get("colour"):
                 if len(enrol) < 5 and len(boxes) == 1:         # like the flight: learn the clothes when she is alone
@@ -118,13 +122,20 @@ def run(video, model, s):
                     if c is not None:
                         enrol.append(colour_feat(c))
                         tmpl = np.mean(enrol, 0).astype(np.float32)
+                        if gal is not None:
+                            gal.add_feat(enrol[-1])
                         if ids[0] is not None:
                             fol.user_id = ids[0]
                 if tmpl is not None and boxes:
-                    scores = [(ts + colour_similarity(tmpl, v, b)) / 2 for ts, b in zip(scores, boxes)]
+                    scores = [(ts + (gal.similarity(v, b) if gal is not None else colour_similarity(tmpl, v, b))) / 2
+                              for ts, b in zip(scores, boxes)]
                     kb = max(range(len(boxes)), key=lambda j: scores[j])
                     colour_box = boxes[kb] if scores[kb] >= thr else None
             box, state = fol.update(t, boxes, ids, colour_box, scores)
+            if gal is not None and state == "FOLLOWING" and box is not None and box in boxes:
+                k_u = boxes.index(box)
+                overlap = any(m05.iou(b, box) > 0 for j, b in enumerate(boxes) if j != k_u)
+                gal.maybe_add(v, box, tsc[k_u], t, others_close=overlap)
             if fol.user_id is not None:
                 if prev_id is not None and fol.user_id != prev_id:
                     lock_changes += 1
@@ -132,9 +143,9 @@ def run(video, model, s):
             batt -= s["drain"] * dt / 60
             if batt <= 30:
                 state = "LOST"
-            yaw, _ = ctl.step(box, state, W, H)
+            yaw, _ = ctl.step(box, state, W, H, now=t)
             side = ctl.side if state == "FOLLOWING" else 0.0
-            if not (state == "FOLLOWING" or (state == "UNSURE" and yaw)):
+            if not (state == "FOLLOWING" or (state in ("UNSURE", "LOST") and yaw)):
                 yaw, side = 0.0, 0.0
             log.append((i, neo.off, neo.vw, box if state == "FOLLOWING" else None))
             neo.step(yaw, side)
@@ -162,7 +173,8 @@ def run(video, model, s):
     mins = max(1e-6, n * dt / 60)
     return {"following_%": round(100 * foll / max(1, n), 1), "mean_off_centre": round(sum_x / max(1, foll), 3),
             "people_in_view_%": round(100 * inview / max(1, n), 1), "yaw_flips_per_min": round(flips / mins, 1),
-            "turned_deg": round(neo.heading, 0), "lock_changes": lock_changes, "relocks": fol.relocks, "frames": n, "_log": log, "_W": W}
+            "turned_deg": round(neo.heading, 0), "lock_changes": lock_changes, "relocks": fol.relocks,
+            "gallery_views": len(gal.views) if gal is not None else 0, "frames": n, "_log": log, "_W": W}
 
 
 def check_labels(log, W, video, labels):
@@ -227,6 +239,13 @@ def main():
     ap.add_argument("--no-relock", action="store_true", help="old rule: only the turban can take a new tracker ID")
     ap.add_argument("--sweep-turban", action="store_true", help="turban colour range default / indoor8 / indoor10 (7.12)")
     ap.add_argument("--sweep-memory", action="store_true", help="BoT-SORT memory 30/60/90 + ReID on/off (7.12)")
+    ap.add_argument("--kd", type=float, default=0.0)
+    ap.add_argument("--smooth", type=float, default=0.0)
+    ap.add_argument("--search-lost", action="store_true")
+    ap.add_argument("--gallery", action="store_true", help="appearance gallery (with --colour)")
+    ap.add_argument("--sweep-control", action="store_true", help="smoothing / PD / prediction (7.12)")
+    ap.add_argument("--sweep-gallery", action="store_true", help="clothes template vs gallery of views (7.12)")
+    ap.add_argument("--sweep-search", action="store_true", help="hover vs search turn when LOST (7.12)")
     ap.add_argument("--sweep-relock", action="store_true", help="fix A old vs new (7.12): relock off / on")
     ap.add_argument("--out", default="", help="CSV name in 3_EVIDENCE/twin")
     ap.add_argument("--labels", default="", help="hand-label folder (YOLO txt) -> count right / wrong person")
@@ -235,7 +254,8 @@ def main():
     import lap  # noqa: F401
     base = {k: getattr(a, k) for k in ("max_yaw", "k_yaw", "predict", "no_search", "side", "delay", "yaw_rate", "tau",
                                          "rate_hz", "seconds", "battery", "drain", "show", "start", "colour",
-                                         "imgsz", "turban", "clothes_thr", "model", "tracker", "edge_extra")}
+                                         "imgsz", "turban", "clothes_thr", "model", "tracker", "edge_extra",
+                                         "kd", "smooth", "search_lost", "gallery")}
     base["relock"] = not a.no_relock
     tries = [base]
     if a.sweep:
@@ -262,6 +282,13 @@ def main():
     if a.sweep_edge:
         b = dict(base, show=False, max_yaw=0.25)
         tries = [b, dict(b, predict=True), dict(b, edge_extra=0.15), dict(b, edge_extra=0.25), dict(b, edge_extra=0.25, predict=True)]
+    if a.sweep_control:                               # 7.12: smoother turning: smoothing / PD / delay prediction
+        b = dict(base, show=False)
+        tries = [b, dict(b, smooth=0.5), dict(b, kd=0.1), dict(b, kd=0.2), dict(b, predict=True), dict(b, kd=0.1, predict=True)]
+    if a.sweep_gallery:                               # 7.12: one averaged clothes template vs a gallery of views (needs --colour)
+        tries = [dict(base, show=False, gallery=False), dict(base, show=False, gallery=True)]
+    if a.sweep_search:                                # 7.12: hover when LOST vs slow search turn (max one full turn)
+        tries = [dict(base, show=False, search_lost=False), dict(base, show=False, search_lost=True)]
     if a.sweep_relock:
         tries = [dict(base, show=False, relock=False), dict(base, show=False, relock=True)]
     OUT.mkdir(parents=True, exist_ok=True)
@@ -271,7 +298,8 @@ def main():
         sc = run(a.video, model, s)
         row = {"tracker": s["tracker"], "model": s["model"], "imgsz": s["imgsz"], "turban": s["turban"], "clothes_thr": s["clothes_thr"],
                "max_yaw": s["max_yaw"], "k_yaw": s["k_yaw"], "search": not s["no_search"], "predict": s["predict"],
-               "side": s["side"], "edge_extra": s.get("edge_extra", 0.0), "colour": s.get("colour", False), "relock": s.get("relock", True), **sc}
+               "side": s["side"], "edge_extra": s.get("edge_extra", 0.0), "kd": s.get("kd", 0.0), "smooth": s.get("smooth", 0.0),
+               "search_lost": s.get("search_lost", False), "gallery": s.get("gallery", False), "colour": s.get("colour", False), "relock": s.get("relock", True), **sc}
         log, Wd = row.pop("_log"), row.pop("_W")
         if a.labels:
             row.update(check_labels(log, Wd, a.video, a.labels))

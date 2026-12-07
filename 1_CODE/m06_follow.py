@@ -72,6 +72,12 @@ RATE = 0.05             # max change of a stick value per processed frame
 EDGE_START = 0.5         # |x error| above this the yaw cap rises (edge_extra, off by default; 7.12)
 SEARCH_YAW = 0.15       # UNSURE (user lost < 2 s): keep turning slowly toward the side she was last seen (25.11 evening:
                         # the user was in view only 33-55% because the drone stopped when she left the side of the picture)
+SEARCH_FULL_S = 360.0 / (SEARCH_YAW * 90.0)   # ~27 s = one full slow turn (yaw rate ~90 deg/s at full stick, 25.11)
+# SEARCH WHEN LOST (7.12, off by default, --search-lost): after LOST keep turning SLOWLY ON THE SPOT toward the side she left,
+# at most one full turn, then hover. Only yaw: no climb, no forward/side move (no obstacle sensors on the Neo) -> it cannot
+# fly into anyone; stops at once on low battery / frozen video / Esc / when she is found.
+# PD (7.12, off by default, --kd): the D part reacts to how FAST she moves off-centre (damps the overshoot of the 0.5 s delay;
+# Team C used PD). SMOOTH (--smooth a): position = a * old + (1 - a) * new, removes box jitter before the controller.
 # --colour (Nimer's idea): user score = (turban + clothes colour similarity) / 2
 COMBO_MIN = 0.55        # combined score needed to (re)confirm a person as the user (first value; tune on crossing clips)
 ENROL_N = 5             # template = mean of up to 5 enrolment views
@@ -215,8 +221,15 @@ class Controller:
     turning and overshoots. The predictor subtracts the turn still 'in the pipe' (commands of the last DELAY s x yaw rate)
     from the seen error: x_pred = x_seen - (degrees turned in the last DELAY s) / (HFOV/2)."""
 
-    def __init__(self, max_yaw, use_forward, predict=False, delay=0.5, yaw_rate=90.0, hfov=118.0, use_side=False, edge_extra=0.0):
+    def __init__(self, max_yaw, use_forward, predict=False, delay=0.5, yaw_rate=90.0, hfov=118.0, use_side=False, edge_extra=0.0,
+                 kd=0.0, smooth=0.0, search_s=0.0):
         self.max_yaw, self.use_forward, self.use_side = max_yaw, use_forward, use_side
+        self.kd, self.smooth, self.search_s = kd, smooth, search_s     # all 0 = the 25.11 behaviour
+        self.x_f = self.x_prev = self.t_prev = None     # smoothed position, previous one (for D), its time
+        self.dx = 0.0                                   # smoothed speed of the off-centre error (per s)
+        self.lost_t = None                              # when the LOST state started (search timer)
+        self.search_ended = False                       # one full search turn done without finding her
+        self.seen = False                               # search only after she was followed once (not before the first lock)
         self.edge_extra = edge_extra                    # extra yaw cap added linearly from EDGE_START to the image edge (catches a fast walker)
         self.yaw = self.fwd = self.side = 0.0       # side: + = slide right (SIDE mode, 25.11)
         self.predict, self.delay, self.yaw_rate, self.hfov = predict, delay, yaw_rate, hfov
@@ -236,13 +249,20 @@ class Controller:
             deg += prev[1] * self.yaw_rate * max(0.0, now - prev[0])
         return deg
 
-    def step(self, box, state, W, H):
-        now = time.perf_counter()
+    def step(self, box, state, W, H, now=None):
+        now = time.perf_counter() if now is None else now     # the twin passes its video time (it runs slower/faster than real time)
         want_yaw = want_fwd = want_side = 0.0
         if state == "FOLLOWING" and box is not None:
             x1, y1, x2, y2 = box
             x_err = ((x1 + x2) / 2 - W / 2) / (W / 2)
+            if self.smooth > 0 and self.x_f is not None:
+                x_err = self.smooth * self.x_f + (1 - self.smooth) * x_err
+            if self.x_prev is not None and now - self.t_prev > 1e-3:
+                self.dx = 0.6 * self.dx + 0.4 * (x_err - self.x_prev) / (now - self.t_prev)
+            self.x_f = self.x_prev = x_err
+            self.t_prev = now
             self.last_x = x_err
+            self.lost_t, self.search_ended, self.seen = None, False, True
             if self.predict:
                 x_err -= self._in_pipe(now) / (self.hfov / 2)
             if abs(x_err) > X_DEAD:
@@ -251,13 +271,22 @@ class Controller:
                     want_yaw = clip(0.5 * K_YAW * x_err, self.max_yaw)
                 else:
                     cap = self.max_yaw + self.edge_extra * max(0.0, abs(x_err) - EDGE_START) / (1.0 - EDGE_START)
-                    want_yaw = clip(K_YAW * x_err, cap)
+                    want_yaw = clip(K_YAW * x_err + self.kd * self.dx, cap)
             h_err = TARGET_H - (y2 - y1) / H
             if self.use_forward and abs(h_err) > H_DEAD:
                 want_fwd = clip(K_FWD * h_err, MAX_FWD)
-        if state == "UNSURE" and abs(self.last_x) > X_DEAD:   # search: turn slowly toward where she left (no other move)
+        if state != "FOLLOWING":
+            self.x_f = self.x_prev = None
+            self.dx = 0.0
+        if state == "LOST" and self.lost_t is None:
+            self.lost_t = now
+        searching = (self.search_s > 0 and self.seen and state == "LOST" and self.lost_t is not None
+                     and now - self.lost_t <= self.search_s and not self.search_ended)
+        if state == "LOST" and self.search_s > 0 and self.lost_t is not None and now - self.lost_t > self.search_s:
+            self.search_ended = True                # one full turn, not found -> hover
+        if (state == "UNSURE" and abs(self.last_x) > X_DEAD) or searching:   # search: turn slowly toward where she left
             self.fwd = self.side = 0.0
-            self.yaw = SEARCH_YAW * (1 if self.last_x > 0 else -1)
+            self.yaw = SEARCH_YAW * (1 if self.last_x >= 0 else -1)
         elif state != "FOLLOWING":                  # LOST / low battery: hover at once, no rate limit
             self.yaw = self.fwd = self.side = 0.0
         else:
@@ -300,6 +329,9 @@ def main():
     ap.add_argument("--side", action="store_true", help="SIDE mode: also slide sideways with the user (test after FOLLOW TEST)")
     ap.add_argument("--forward", action="store_true", help="also send forward/back (distance)")
     ap.add_argument("--model", default="yolo11n.pt")
+    ap.add_argument("--kd", type=float, default=0.0, help="PD: D gain on the off-centre speed (0 = P only, as flown 25.11)")
+    ap.add_argument("--smooth", type=float, default=0.0, help="smooth the user position (0 = off, 0.5 = half old + half new)")
+    ap.add_argument("--search-lost", action="store_true", help="when LOST: slow turn on the spot toward her side, max one full turn")
     ap.add_argument("--no-freeze-stop", action="store_true", help="switch OFF the frozen-picture hover (on by default since 7.12)")
     ap.add_argument("--no-raw", action="store_true", help="do NOT save the clean (no boxes) video <name>_raw.mp4 (saved by default since 7.12)")
     ap.add_argument("--tracker", default="botsort")
@@ -321,7 +353,8 @@ def main():
     model = m05.load_model(a.model)
     m05.HEAD_PART = a.head                                     # used by the hybrid pick and the user score
     m05.TURBAN_HSV = m05.TURBAN_HSV_FLIGHT                     # 7.12: indoor turban colour too
-    fol, ctl = Follower(guarded=not a.old_switch), Controller(a.max_yaw, a.forward, a.predict, a.delay, a.yaw_rate, use_side=a.side, edge_extra=a.edge_extra)
+    fol, ctl = Follower(guarded=not a.old_switch), Controller(a.max_yaw, a.forward, a.predict, a.delay, a.yaw_rate, use_side=a.side, edge_extra=a.edge_extra,
+                                                              kd=a.kd, smooth=a.smooth, search_s=SEARCH_FULL_S if a.search_lost else 0.0)
     OUT.mkdir(parents=True, exist_ok=True)
     name = ((Path(a.video).stem if a.video else time.strftime("live_%Y%m%d_%H%M%S")) + ("_colour" if a.colour else "")
             + ("_old" if a.old_switch else "") + ("_pred" if a.predict else "") + (f"_head{int(a.head * 100)}" if a.head != HEAD_DEFAULT else ""))
@@ -434,6 +467,8 @@ def main():
             if send:
                 if state == "FOLLOWING":
                     drone.send_speeds(forward=fwd, right=ctl.side, yaw_cw=yaw)
+                elif a.search_lost and state in ("UNSURE", "LOST") and yaw:
+                    drone.send_speeds(yaw_cw=yaw)             # search turn on the spot only (no forward / side)
                 else:
                     drone.stop()
             now = time.perf_counter()
