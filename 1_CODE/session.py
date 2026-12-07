@@ -111,6 +111,11 @@ def main():
     ap.add_argument("--auto-advance", action="store_true", help="simulator test only: SPACE pressed by itself")
     ap.add_argument("--auto", action="store_true",
                     help="AUTOMATIC: 10 s countdown -> take off -> climb to ~1.5 m -> TURN -> FOLLOW -> SIDE -> land")
+    ap.add_argument("--no-raw", action="store_true", help="do NOT save the clean video session_<time>_raw.mp4 (saved by default since 7.12)")
+    ap.add_argument("--predict", action="store_true", help="Smith predictor for the ~0.5 s loop delay (off by default)")
+    ap.add_argument("--delay", type=float, default=0.5, help="loop delay for --predict (s)")
+    ap.add_argument("--yaw-rate", type=float, default=90.0, help="deg/s at full yaw stick for --predict")
+    ap.add_argument("--edge-extra", type=float, default=0.0, help="extra yaw cap near the picture edge (off by default; R5)")
     ap.add_argument("--kd", type=float, default=0.0, help="PD: D gain on the off-centre speed (0 = P only, as flown 25.11)")
     ap.add_argument("--smooth", type=float, default=0.0, help="smooth the user position (0 = off)")
     ap.add_argument("--gallery", action="store_true", help="appearance gallery: up to 20 clothes views learned while the turban confirms her")
@@ -131,6 +136,7 @@ def main():
     stamp = time.strftime("%Y%m%d_%H%M%S")
     vpath, cpath = OUT / f"session_{stamp}.mp4", OUT / f"session_{stamp}.csv"
     writer, written, t0 = None, 0, time.perf_counter()
+    rpath, rwriter = OUT / f"session_{stamp}_raw.mp4", None   # CLEAN video (no boxes/text, same frames) for tracker re-runs + CVAT (R1)
     rows, events = [], []
     step, running, step_t0 = 0, False, None
     fol, ctl = F.Follower(), None
@@ -166,8 +172,8 @@ def main():
         name, mode = STEPS[k][0], STEPS[k][1]
         running, step_t0 = True, time.perf_counter()
         fol = F.Follower()
-        ctl = F.Controller(a.max_yaw, mode in ("FOLLOW", "SIDE", "ORBIT"), use_side=(mode == "SIDE"),
-                           kd=a.kd, smooth=a.smooth, search_s=F.SEARCH_FULL_S if a.search_lost else 0.0)
+        ctl = F.Controller(a.max_yaw, mode in ("FOLLOW", "SIDE", "ORBIT"), a.predict, a.delay, a.yaw_rate, use_side=(mode == "SIDE"),
+                           edge_extra=a.edge_extra, kd=a.kd, smooth=a.smooth, search_s=F.SEARCH_FULL_S if a.search_lost else 0.0)
         pulses = []
         now = time.perf_counter()
         if mode == "ABOVE" and real:
@@ -221,6 +227,7 @@ def main():
                 time.sleep(0.01)
                 continue
             fr = fr.copy()
+            raw = None if a.no_raw else fr.copy()
             now = time.perf_counter()
             was_frozen, frozen = frozen, watch.update(fr, now)
             if frozen and not was_frozen:
@@ -331,9 +338,13 @@ def main():
                 text_lines(fr, [busy["txt"]], H - 60, (255, 200, 0), 0.6)
             if writer is None:
                 writer = cv2.VideoWriter(str(vpath), cv2.VideoWriter_fourcc(*"mp4v"), VIDEO_FPS, (W, H))
+            if raw is not None and rwriter is None:
+                rwriter = cv2.VideoWriter(str(rpath), cv2.VideoWriter_fourcc(*"mp4v"), VIDEO_FPS, (W, H))
             if fr.shape[:2] == (H, W):
                 while written < int(t * VIDEO_FPS) + 1:
                     writer.write(fr)
+                    if rwriter is not None and raw is not None:
+                        rwriter.write(raw)
                     written += 1
             if running and name in CUES:                       # ---- real-time commands for the user
                 el_s = now - step_t0
@@ -426,6 +437,8 @@ def main():
         cv2.destroyAllWindows()
         if writer is not None:
             writer.release()
+        if rwriter is not None:
+            rwriter.release()
         with open(cpath, "w", newline="") as f:
             w = csv.writer(f)
             w.writerow(["time_s", "step", "running", "state", "user_id", "x1", "y1", "x2", "y2", "yaw", "forward", "side",

@@ -246,6 +246,7 @@ def main():
     ap.add_argument("--sweep-control", action="store_true", help="smoothing / PD / prediction (7.12)")
     ap.add_argument("--sweep-gallery", action="store_true", help="clothes template vs gallery of views (7.12)")
     ap.add_argument("--sweep-search", action="store_true", help="hover vs search turn when LOST (7.12)")
+    ap.add_argument("--sweep-combo", action="store_true", help="all improvements off vs on, and on minus each one (7.12)")
     ap.add_argument("--sweep-relock", action="store_true", help="fix A old vs new (7.12): relock off / on")
     ap.add_argument("--out", default="", help="CSV name in 3_EVIDENCE/twin")
     ap.add_argument("--labels", default="", help="hand-label folder (YOLO txt) -> count right / wrong person")
@@ -289,6 +290,10 @@ def main():
         tries = [dict(base, show=False, gallery=False), dict(base, show=False, gallery=True)]
     if a.sweep_search:                                # 7.12: hover when LOST vs slow search turn (max one full turn)
         tries = [dict(base, show=False, search_lost=False), dict(base, show=False, search_lost=True)]
+    if a.sweep_combo:                                 # 7.12: do the improvements work TOGETHER? all off vs all on (+ each removed once)
+        on = dict(base, show=False, kd=0.1, smooth=0.5, search_lost=True, gallery=True, predict=True)
+        off = dict(base, show=False, kd=0.0, smooth=0.0, search_lost=False, gallery=False, predict=False)
+        tries = [off, on] + [dict(on, **{k: v}) for k, v in (("kd", 0.0), ("smooth", 0.0), ("search_lost", False), ("gallery", False), ("predict", False))]
     if a.sweep_relock:
         tries = [dict(base, show=False, relock=False), dict(base, show=False, relock=True)]
     OUT.mkdir(parents=True, exist_ok=True)
