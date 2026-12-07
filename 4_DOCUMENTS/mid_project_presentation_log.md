@@ -180,6 +180,8 @@ as a second characteristic that also gives the distance to the user.
   precision 94.1 → 98.9%); removes ~3.5-6% of the boxes in the clips, including some real, partly hidden people
   (`conf_0.25_vs_0.4_what_is_removed.jpg`). Only fine-tuning on our drone frames would teach "statue ≠ person".
 
+- 7.12: FILM KIT for Gabi's ladder video - shot list with times, floor marks drawing (8 x 5 m), slate/clap sync, file names matching the logs, one card per person (`4_DOCUMENTS/FILM_KIT.pdf`).
+
 ## 6. Problems we hit and how we solved them
 - 7.11 Small stick pushes (0.1-0.2 for 0.4-0.5 s) moved the Neo only a few cm → raised to 0.3 for 0.5 s (cap 0.4).
 - 22.11 Colour only gives many false alarms (a red mural in the scene) → hybrid: colour only counts on a person's head.

@@ -170,6 +170,8 @@ def main():
     ap.add_argument("--search-lost", action="store_true", help="when LOST: slow turn on the spot toward her side, max one full turn, then hover")
     ap.add_argument("--no-freeze-stop", action="store_true", help="switch OFF the frozen-picture hover (on by default since 7.12)")
     ap.add_argument("--low-battery", type=int, default=F.LOW_BATTERY, help="stop following at this drone battery %% (default 30)")
+    ap.add_argument("--no-slide", action="store_true", help="Gabi's ladder: forward/back + turning only, no sideways slide "
+                    "(solo rehearsal in a small space; 7.12)")
     ap.add_argument("--only", default="", help='auto steps to run, e.g. "FOLLOW TEST,ORBIT TEST" (default: TURN, FOLLOW, SIDE, ORBIT)')
     ap.add_argument("--fast", type=float, default=1.0, help="simulator test only: multiply step times (0.2 = 5x shorter)")
     a = ap.parse_args()
@@ -229,7 +231,7 @@ def main():
         name, mode = STEPS[k][0], STEPS[k][1]
         running, step_t0 = True, time.perf_counter()
         fol = F.Follower()
-        ctl = F.Controller(a.max_yaw, mode in ("FOLLOW", "SIDE", "ORBIT") or name in LADDER, a.predict, a.delay, a.yaw_rate, use_side=(mode == "SIDE" or name in LADDER),
+        ctl = F.Controller(a.max_yaw, mode in ("FOLLOW", "SIDE", "ORBIT") or name in LADDER, a.predict, a.delay, a.yaw_rate, use_side=(mode == "SIDE" or (name in LADDER and not a.no_slide)),
                            edge_extra=a.edge_extra, kd=a.kd, smooth=a.smooth, search_s=F.SEARCH_FULL_S if a.search_lost else 0.0,
                            kd_fwd=a.kd_fwd)
         pulses = []
