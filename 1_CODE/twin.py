@@ -94,7 +94,7 @@ def run(video, model, s):
     m05.TURBAN_HSV = TURBAN_RANGES[s.get("turban", "default")]
     thr = s.get("clothes_thr", 0.45)
     fol = F.Follower(relock=s.get("relock", True))
-    ctl = F.Controller(s["max_yaw"], False, s["predict"], s["delay"], s["yaw_rate"], use_side=s["side"])
+    ctl = F.Controller(s["max_yaw"], False, s["predict"], s["delay"], s["yaw_rate"], use_side=s["side"], edge_extra=s.get("edge_extra", 0.0))
     model.predictor = None                            # fresh tracker per run
     i, n, foll, inview, sum_x, flips, last_sign = 0, 0, 0, 0, 0.0, 0, 0
     enrol, tmpl = [], None
@@ -216,6 +216,8 @@ def main():
     ap.add_argument("--battery", type=float, default=100)
     ap.add_argument("--drain", type=float, default=5.0, help="battery %% per minute")
     ap.add_argument("--sweep", action="store_true")
+    ap.add_argument("--edge-extra", type=float, default=0.0)
+    ap.add_argument("--sweep-edge", action="store_true", help="edge catching (7.12): baseline / predict / edge boost 0.15, 0.25 / edge + predict")
     ap.add_argument("--imgsz", type=int, default=640)
     ap.add_argument("--turban", default="default", choices=list(TURBAN_RANGES))
     ap.add_argument("--clothes-thr", type=float, default=0.45)
@@ -233,7 +235,7 @@ def main():
     import lap  # noqa: F401
     base = {k: getattr(a, k) for k in ("max_yaw", "k_yaw", "predict", "no_search", "side", "delay", "yaw_rate", "tau",
                                          "rate_hz", "seconds", "battery", "drain", "show", "start", "colour",
-                                         "imgsz", "turban", "clothes_thr", "model", "tracker")}
+                                         "imgsz", "turban", "clothes_thr", "model", "tracker", "edge_extra")}
     base["relock"] = not a.no_relock
     tries = [base]
     if a.sweep:
@@ -257,6 +259,9 @@ def main():
     if a.sweep_memory:                                # 7.12: tracker memory (track_buffer) and ReID, BoT-SORT
         tries = [dict(base, show=False, tracker=t) for t in
                  ("botsort", "trackers/botsort_buf60", "trackers/botsort_buf90", "trackers/botsort_reid", "trackers/botsort_reid_buf60")]
+    if a.sweep_edge:
+        b = dict(base, show=False, max_yaw=0.25)
+        tries = [b, dict(b, predict=True), dict(b, edge_extra=0.15), dict(b, edge_extra=0.25), dict(b, edge_extra=0.25, predict=True)]
     if a.sweep_relock:
         tries = [dict(base, show=False, relock=False), dict(base, show=False, relock=True)]
     OUT.mkdir(parents=True, exist_ok=True)
@@ -266,7 +271,7 @@ def main():
         sc = run(a.video, model, s)
         row = {"tracker": s["tracker"], "model": s["model"], "imgsz": s["imgsz"], "turban": s["turban"], "clothes_thr": s["clothes_thr"],
                "max_yaw": s["max_yaw"], "k_yaw": s["k_yaw"], "search": not s["no_search"], "predict": s["predict"],
-               "side": s["side"], "colour": s.get("colour", False), "relock": s.get("relock", True), **sc}
+               "side": s["side"], "edge_extra": s.get("edge_extra", 0.0), "colour": s.get("colour", False), "relock": s.get("relock", True), **sc}
         log, Wd = row.pop("_log"), row.pop("_W")
         if a.labels:
             row.update(check_labels(log, Wd, a.video, a.labels))

@@ -69,6 +69,7 @@ MAX_FWD = 0.15
 K_SIDE = 0.4            # SIDE mode: sideways stick per unit x error
 MAX_SIDE = 0.25         # SIDE mode: max sideways stick (slow)
 RATE = 0.05             # max change of a stick value per processed frame
+EDGE_START = 0.5         # |x error| above this the yaw cap rises (edge_extra, off by default; 7.12)
 SEARCH_YAW = 0.15       # UNSURE (user lost < 2 s): keep turning slowly toward the side she was last seen (25.11 evening:
                         # the user was in view only 33-55% because the drone stopped when she left the side of the picture)
 # --colour (Nimer's idea): user score = (turban + clothes colour similarity) / 2
@@ -177,8 +178,9 @@ class Controller:
     turning and overshoots. The predictor subtracts the turn still 'in the pipe' (commands of the last DELAY s x yaw rate)
     from the seen error: x_pred = x_seen - (degrees turned in the last DELAY s) / (HFOV/2)."""
 
-    def __init__(self, max_yaw, use_forward, predict=False, delay=0.5, yaw_rate=90.0, hfov=118.0, use_side=False):
+    def __init__(self, max_yaw, use_forward, predict=False, delay=0.5, yaw_rate=90.0, hfov=118.0, use_side=False, edge_extra=0.0):
         self.max_yaw, self.use_forward, self.use_side = max_yaw, use_forward, use_side
+        self.edge_extra = edge_extra                    # extra yaw cap added linearly from EDGE_START to the image edge (catches a fast walker)
         self.yaw = self.fwd = self.side = 0.0       # side: + = slide right (SIDE mode, 25.11)
         self.predict, self.delay, self.yaw_rate, self.hfov = predict, delay, yaw_rate, hfov
         self.hist = []                                  # (time, yaw sent)
@@ -211,7 +213,8 @@ class Controller:
                     want_side = clip(K_SIDE * x_err, MAX_SIDE)
                     want_yaw = clip(0.5 * K_YAW * x_err, self.max_yaw)
                 else:
-                    want_yaw = clip(K_YAW * x_err, self.max_yaw)
+                    cap = self.max_yaw + self.edge_extra * max(0.0, abs(x_err) - EDGE_START) / (1.0 - EDGE_START)
+                    want_yaw = clip(K_YAW * x_err, cap)
             h_err = TARGET_H - (y2 - y1) / H
             if self.use_forward and abs(h_err) > H_DEAD:
                 want_fwd = clip(K_FWD * h_err, MAX_FWD)
@@ -261,6 +264,7 @@ def main():
     ap.add_argument("--no-raw", action="store_true", help="do NOT save the clean (no boxes) video <name>_raw.mp4 (saved by default since 7.12)")
     ap.add_argument("--tracker", default="botsort")
     ap.add_argument("--max-yaw", type=float, default=0.25)
+    ap.add_argument("--edge-extra", type=float, default=0.0, help="extra yaw cap near the image edge (e.g. 0.2); 0 = off. Test in twin.py --sweep-edge first")
     ap.add_argument("--seconds", type=float, default=0, help="stop after N s (0 = until Esc / end)")
     ap.add_argument("--colour", action="store_true", help="user score = turban + clothes colour (enrol with E)")
     ap.add_argument("--predict", action="store_true", help="Smith predictor for the ~0.5 s loop delay (test in the simulator first)")
@@ -277,7 +281,7 @@ def main():
     model = m05.load_model(a.model)
     m05.HEAD_PART = a.head                                     # used by the hybrid pick and the user score
     m05.TURBAN_HSV = m05.TURBAN_HSV_FLIGHT                     # 7.12: indoor turban colour too
-    fol, ctl = Follower(guarded=not a.old_switch), Controller(a.max_yaw, a.forward, a.predict, a.delay, a.yaw_rate, use_side=a.side)
+    fol, ctl = Follower(guarded=not a.old_switch), Controller(a.max_yaw, a.forward, a.predict, a.delay, a.yaw_rate, use_side=a.side, edge_extra=a.edge_extra)
     OUT.mkdir(parents=True, exist_ok=True)
     name = ((Path(a.video).stem if a.video else time.strftime("live_%Y%m%d_%H%M%S")) + ("_colour" if a.colour else "")
             + ("_old" if a.old_switch else "") + ("_pred" if a.predict else "") + (f"_head{int(a.head * 100)}" if a.head != HEAD_DEFAULT else ""))
