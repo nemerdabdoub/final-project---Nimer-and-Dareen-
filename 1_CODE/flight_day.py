@@ -35,7 +35,8 @@ STEPS = [
      "-", "-", "nothing", "tilt goes to -16 and back; VIDEO FROZEN within about 1 s",
      ["run_with_adb.py", "ground_checks.py"], ["Camera tilt PASS? (y/n)", "Seconds until VIDEO FROZEN (number or -)"]),
     ("ladder", "3. GABI'S LADDER - stand still 1 min, then single steps (INDOORS, no wind)", "battery 1",
-     "Phone in hand. Drone takes off BY ITSELF (10 s countdown), runs STAND TEST (60 s) then STEP TEST (~100 s), lands by itself.",
+     "Phone in hand. All BY ITSELF: take-off (10 s countdown), STAND TEST (60 s), STEP TEST (~100 s: the drone moves forward/back "
+     "and SLIDES sideways with the user, not only turning), landing.",
      "Turban on, 4 m in front of the drone, facing it. STAND: do not move 1 min. STEP: on each beep ONE step "
      "(away x3, right x3, left x3), then stand still. " + CARD,
      "SIDE CAMERA: one helper films the WHOLE test with a phone from the side, 5 m away, drone + user both in the picture "
@@ -53,8 +54,8 @@ STEPS = [
      ["run_with_adb.py", "m06_follow.py", "--live", "--dry", "--colour", "--model", "yolo11m.pt"],
      ["User kept from above? (mostly / sometimes / no)", "Anything odd? (short text or Enter)"]),
     ("ladder_above", "5. GABI'S LADDER FROM ABOVE - same two tests, drone high, camera down (INDOORS)", "battery 1 (change if < 60 %)",
-     "Drone takes off BY ITSELF. When the laptop says 'climb by hand': fly UP with the phone to ~3 m (1 m below the ceiling), "
-     "let go of the sticks, press SPACE. Camera tilts down by itself. Drone keeps the distance it starts at. Lands by itself.",
+     "Everything BY ITSELF: take-off, then it CLIMBS by itself - watch H on the phone (do not touch it) and press SPACE at ~3 m "
+     "(1 m below the ceiling; Esc if too close). Camera tilts down by itself, it keeps the distance it starts at, lands by itself.",
      "Turban on, about 3 m in front of the drone. Same as step 3: STAND still 1 min, then ONE step per beep "
      "(away x3, right x3, left x3). " + CARD,
      "SIDE CAMERA again: the same helper films the whole test from the side, drone + user in the picture.",

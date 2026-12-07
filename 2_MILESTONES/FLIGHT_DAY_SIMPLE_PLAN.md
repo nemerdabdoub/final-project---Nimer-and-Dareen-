@@ -12,9 +12,9 @@ the laptop shows the next move in big letters for the pilot. `--voice` brings th
 |---|---|---|---|
 | 1 | pre-flight check | - | 1 min |
 | 2 | ground checks, props OFF: camera tilt -16 and back; pull the phone cable 3 s | - | 3 min |
-| 3 | **GABI'S LADDER (meeting 7.12), INDOORS, no wind:** STAND 60 s (drone must hover still) + STEP test (one step + stand still: 3 away, 3 right, 3 left); a helper films from the SIDE with a phone; numbers printed by `m06_ladder.py` right after | 1 | 5 min |
+| 3 | **GABI'S LADDER (meeting 7.12), INDOORS, no wind:** STAND 60 s (drone must hover still) + STEP test (one step + stand still: 3 away, 3 right, 3 left; the drone FOLLOWS: forward/back + slides sideways, not only turning); a helper films from the SIDE with a phone; numbers printed by `m06_ladder.py` right after | 1 | 5 min |
 | 4 | FROM ABOVE BY HAND, no flying: a helper holds the drone high (~2.5 m), laptop only watches (`--dry`), user walks around the room | - | 2 min |
-| 5 | **GABI'S LADDER FROM ABOVE:** same STAND + STEP; the laptop pauses, the pilot climbs BY HAND to ~3 m, SPACE; camera tilts to -30 deg; the drone keeps the distance it starts at (measured in the first 2 s); side camera again | 1 (change if < 60 %) | 6 min |
+| 5 | **GABI'S LADDER FROM ABOVE:** same STAND + STEP; the drone CLIMBS BY ITSELF, the pilot only watches H on the phone and presses SPACE at ~3 m (max 12 s); then the camera tilts to -30 deg with hands off; the drone keeps the distance it starts at (measured in the first 2 s); side camera again | 1 (change if < 60 %) | 6 min |
 | 6 | RUN A = today's flight version, user follows the walking card | 2 | 6 min |
 | 7 | RUN B = same walk + improvements (`1_CODE/flight_profile_B.txt`; + camera auto-tilt if step 2 passed) | 3 | 6 min |
 | 8 | out of the picture: user walks out left / right, drone searches | 1 recharged (or a 4th) | 2 min |

@@ -33,6 +33,8 @@ VIDEO_FPS = 25
 # real-time COMMANDS for the user: spoken by the laptop (Windows voice) + shown big. (seconds into the step, text)
 LADDER = ("STAND TEST", "STEP TEST", "STAND ABOVE", "STEP ABOVE")   # Gabi's ladder (meeting 7.12)
 HOLD_S = 2.0            # ladder: first 2 s measure the user's size, then the drone keeps THAT distance (works level and from above)
+CLIMB_STICK = 0.3       # from-above ladder: the drone climbs by itself with this up stick ...
+CLIMB_MAX_S = 12.0      # ... until SPACE (pilot reads H ~3 m on the phone) or this limit; the climb time is logged = climb rate
 ABOVE_TILT = -30        # camera tilt for the from-above steps (deg; tilt_to has no read-back, measured 11.4 px/deg)
 CUES = {
     # GABI'S LADDER (meeting 7.12): stability first, then single steps, slowly, indoors without wind; filmed from the side too
@@ -103,11 +105,11 @@ STEPS = [
      "Stay back 3 m."),
     ("STAND TEST", "FOLLOW", 60, "Phone in hand. User stands still: drone must hover STILL 1 min. Esc = stop.",
      "Stand still 1 minute, face the drone."),
-    ("STEP TEST", "FOLLOW", 98, "Phone in hand. One step, stop - drone follows and must stop. Esc = stop.",
+    ("STEP TEST", "FOLLOW", 98, "Phone in hand. One step, stop - drone FOLLOWS (forward/back + slides sideways) and stops. Esc = stop.",
      "On each beep: ONE step (away x3, right x3, left x3), then stand still."),
-    ("STAND ABOVE", "ABOVE", 60, "Drone HIGH (~3 m), camera tilted down. User stands still: drone must hover STILL. Esc = stop.",
+    ("STAND ABOVE", "ABOVE", 60, "Drone climbs BY ITSELF - SPACE at H ~3 m; camera tilts down. User still: hover STILL. Esc = stop.",
      "Stand still 1 minute, the drone is above in front of you."),
-    ("STEP ABOVE", "ABOVE", 98, "Drone HIGH, camera down. One step, stop - drone follows and must stop. Esc = stop.",
+    ("STEP ABOVE", "ABOVE", 98, "Drone HIGH, camera down. One step, stop - drone FOLLOWS (forward/back + sideways) and stops. Esc = stop.",
      "On each beep: ONE step (away x3, right x3, left x3), then stand still."),
     ("TURN TEST", "TURN", 40, "Phone in hand. Drone only TURNS. Esc = stop.",
      "Walk slowly in an ARC around the drone (same distance), stop sometimes."),
@@ -227,7 +229,7 @@ def main():
         name, mode = STEPS[k][0], STEPS[k][1]
         running, step_t0 = True, time.perf_counter()
         fol = F.Follower()
-        ctl = F.Controller(a.max_yaw, mode in ("FOLLOW", "SIDE", "ORBIT") or name in LADDER, a.predict, a.delay, a.yaw_rate, use_side=(mode == "SIDE"),
+        ctl = F.Controller(a.max_yaw, mode in ("FOLLOW", "SIDE", "ORBIT") or name in LADDER, a.predict, a.delay, a.yaw_rate, use_side=(mode == "SIDE" or name in LADDER),
                            edge_extra=a.edge_extra, kd=a.kd, smooth=a.smooth, search_s=F.SEARCH_FULL_S if a.search_lost else 0.0,
                            kd_fwd=a.kd_fwd)
         pulses = []
@@ -484,16 +486,21 @@ def main():
                         step = AUTO_STEPS[auto["k"]]
                         if STEPS[step][1] == "ABOVE" and not auto.get("climbed"):
                             auto.update(phase="handclimb", t=now)
-                            say("Pilot: climb by hand to about 3 meters, then press SPACE.", beeps=2)
+                            say("Climbing by itself. Press SPACE when the phone shows about 3 meters.", beeps=2)
                         else:
                             start_step(step)
                             auto.update(phase="run", t=now)
                 elif ph == "handclimb":                    # nothing is sent: the pilot flies up with the phone
-                    msg = "PILOT: climb BY HAND to ~3 m (1 m below the ceiling), let go of the sticks, then SPACE"
-                    if key_space["hit"] or (a.auto_advance and el > 3):
+                    msg = (f"CLIMBING BY ITSELF {el:.0f} s - press SPACE when DJI Fly shows H ~3 m "
+                           f"(1 m below the ceiling). Esc = stop. Max {CLIMB_MAX_S:.0f} s")
+                    if not (key_space["hit"] or (a.auto_advance and el > 3) or el >= CLIMB_MAX_S):
+                        drone.send_speeds(up=CLIMB_STICK)      # the drone climbs; nobody touches the phone
+                    else:
+                        drone.stop()
                         key_space["hit"] = False
                         auto["climbed"] = True
-                        events.append((round(t, 2), "CLIMB by hand done"))
+                        events.append((round(t, 2), f"CLIMB by itself: {el:.1f} s at up stick {CLIMB_STICK} "
+                                                    f"({'SPACE' if el < CLIMB_MAX_S else 'time limit'})"))
                         if real and not cam["down"]:           # camera down AFTER the climb: nobody touches the phone meanwhile
                             cam["down"], cam["busy"] = True, True
 
