@@ -93,6 +93,7 @@ def run(video, model, s):
     F.SEARCH_YAW = 0.0 if s["no_search"] else 0.15
     m05.HEAD_PART = F.HEAD_DEFAULT
     m05.TURBAN_HSV = TURBAN_RANGES[s.get("turban", "default")]
+    m05.WHITE_BALANCE = bool(s.get("wb", False))                  # 7.12: white balance before the colour check
     thr = s.get("clothes_thr", 0.45)
     fol = F.Follower(relock=s.get("relock", True))
     ctl = F.Controller(s["max_yaw"], False, s["predict"], s["delay"], s["yaw_rate"], use_side=s["side"], edge_extra=s.get("edge_extra", 0.0),
@@ -127,7 +128,8 @@ def run(video, model, s):
                         if ids[0] is not None:
                             fol.user_id = ids[0]
                 if tmpl is not None and boxes:
-                    scores = [(ts + (gal.similarity(v, b) if gal is not None else colour_similarity(tmpl, v, b))) / 2
+                    w = s.get("w_turban", 0.5)                      # 7.12 weighted mix: w x turban + (1-w) x clothes
+                    scores = [w * ts + (1 - w) * (gal.similarity(v, b) if gal is not None else colour_similarity(tmpl, v, b))
                               for ts, b in zip(scores, boxes)]
                     kb = max(range(len(boxes)), key=lambda j: scores[j])
                     colour_box = boxes[kb] if scores[kb] >= thr else None
@@ -237,6 +239,8 @@ def main():
     ap.add_argument("--tracker", default="botsort", help="botsort bytetrack ocsort deepocsort fasttrack tracktrack")
     ap.add_argument("--sweep-trackers", action="store_true", help="all 6 Ultralytics trackers with the other settings fixed")
     ap.add_argument("--no-relock", action="store_true", help="old rule: only the turban can take a new tracker ID")
+    ap.add_argument("--w-turban", type=float, default=0.5, help="weight of the turban in the user score (rest = clothes), 7.12")
+    ap.add_argument("--sweep-mix", action="store_true", help="turban weight 0.5 / 0.4 / 0.3 / 0.2 (+ gallery), 7.12")
     ap.add_argument("--sweep-turban", action="store_true", help="turban colour range default / indoor8 / indoor10 (7.12)")
     ap.add_argument("--sweep-memory", action="store_true", help="BoT-SORT memory 30/60/90 + ReID on/off (7.12)")
     ap.add_argument("--kd", type=float, default=0.0)
@@ -256,7 +260,7 @@ def main():
     base = {k: getattr(a, k) for k in ("max_yaw", "k_yaw", "predict", "no_search", "side", "delay", "yaw_rate", "tau",
                                          "rate_hz", "seconds", "battery", "drain", "show", "start", "colour",
                                          "imgsz", "turban", "clothes_thr", "model", "tracker", "edge_extra",
-                                         "kd", "smooth", "search_lost", "gallery")}
+                                         "kd", "smooth", "search_lost", "gallery", "w_turban")}
     base["relock"] = not a.no_relock
     tries = [base]
     if a.sweep:
@@ -277,6 +281,7 @@ def main():
         tries += [dict(b, colour=True, model="yolo11m.pt"), dict(b, colour=False, model="yolo11m.pt")]
     if a.sweep_turban:                                # 7.12: indoor turban colour range
         tries = [dict(base, show=False, turban=t) for t in ("default", "indoor8", "indoor10")]
+        tries += [dict(base, show=False, turban=t, wb=True) for t in ("default", "indoor8")]   # white balance first
     if a.sweep_memory:                                # 7.12: tracker memory (track_buffer) and ReID, BoT-SORT
         tries = [dict(base, show=False, tracker=t) for t in
                  ("botsort", "trackers/botsort_buf60", "trackers/botsort_buf90", "trackers/botsort_reid", "trackers/botsort_reid_buf60")]
@@ -294,6 +299,9 @@ def main():
         on = dict(base, show=False, kd=0.1, smooth=0.5, search_lost=True, gallery=True, predict=True)
         off = dict(base, show=False, kd=0.0, smooth=0.0, search_lost=False, gallery=False, predict=False)
         tries = [off, on] + [dict(on, **{k: v}) for k, v in (("kd", 0.0), ("smooth", 0.0), ("search_lost", False), ("gallery", False), ("predict", False))]
+    if a.sweep_mix:                                   # 7.12 weighted mix of turban and clothes (needs --colour); 0.5 = until now
+        tries = [dict(base, show=False, w_turban=w) for w in (0.5, 0.4, 0.3, 0.2)]
+        tries += [dict(base, show=False, w_turban=w, gallery=True) for w in (0.5, 0.3)]
     if a.sweep_relock:
         tries = [dict(base, show=False, relock=False), dict(base, show=False, relock=True)]
     OUT.mkdir(parents=True, exist_ok=True)
@@ -301,10 +309,10 @@ def main():
     for s in tries:
         model = m05.load_model(s["model"])               # fresh model = fresh tracker IDs each run
         sc = run(a.video, model, s)
-        row = {"tracker": s["tracker"], "model": s["model"], "imgsz": s["imgsz"], "turban": s["turban"], "clothes_thr": s["clothes_thr"],
+        row = {"tracker": s["tracker"], "model": s["model"], "imgsz": s["imgsz"], "turban": s["turban"], "wb": s.get("wb", False), "clothes_thr": s["clothes_thr"],
                "max_yaw": s["max_yaw"], "k_yaw": s["k_yaw"], "search": not s["no_search"], "predict": s["predict"],
                "side": s["side"], "edge_extra": s.get("edge_extra", 0.0), "kd": s.get("kd", 0.0), "smooth": s.get("smooth", 0.0),
-               "search_lost": s.get("search_lost", False), "gallery": s.get("gallery", False), "colour": s.get("colour", False), "relock": s.get("relock", True), **sc}
+               "search_lost": s.get("search_lost", False), "gallery": s.get("gallery", False), "w_turban": s.get("w_turban", 0.5), "colour": s.get("colour", False), "relock": s.get("relock", True), **sc}
         log, Wd = row.pop("_log"), row.pop("_W")
         if a.labels:
             row.update(check_labels(log, Wd, a.video, a.labels))

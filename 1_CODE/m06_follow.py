@@ -353,6 +353,7 @@ def main():
     ap.add_argument("--edge-extra", type=float, default=0.0, help="extra yaw cap near the image edge (e.g. 0.2); 0 = off. Test in twin.py --sweep-edge first")
     ap.add_argument("--seconds", type=float, default=0, help="stop after N s (0 = until Esc / end)")
     ap.add_argument("--colour", action="store_true", help="user score = turban + clothes colour (enrol with E)")
+    ap.add_argument("--w-turban", type=float, default=0.5, help="weight of the turban in the user score, rest = clothes (7.12; 0.5 = until now)")
     ap.add_argument("--predict", action="store_true", help="Smith predictor for the ~0.5 s loop delay (test in the simulator first)")
     ap.add_argument("--delay", type=float, default=0.5, help="loop delay for --predict (s; 25.11 field: ~0.5)")
     ap.add_argument("--yaw-rate", type=float, default=90.0, help="deg/s at full yaw stick for --predict (to be measured, B3b)")
@@ -454,7 +455,8 @@ def main():
                     enrol_view(fr, boxes, scores, need_alone=cap is not None)
                     want_enrol = False
                 if template is not None:                       # combined score decides who the user is
-                    scores = [(ts + colour_similarity(template, fr, b)) / 2 for ts, b in zip(scores, boxes)]
+                    scores = [a.w_turban * ts + (1 - a.w_turban) * colour_similarity(template, fr, b)
+                              for ts, b in zip(scores, boxes)]               # 7.12 weighted mix (0.5 = until now)
                     k = max(range(len(boxes)), key=lambda j: scores[j]) if boxes else None
                     colour_box = boxes[k] if k is not None and scores[k] >= COMBO_MIN else None
             box, state = fol.update(t, boxes, ids, colour_box, scores)

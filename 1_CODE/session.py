@@ -136,6 +136,7 @@ def main():
     ap.add_argument("--kd", type=float, default=0.0, help="PD: D gain on the off-centre speed (0 = P only, as flown 25.11)")
     ap.add_argument("--smooth", type=float, default=0.0, help="smooth the user position (0 = off)")
     ap.add_argument("--gallery", action="store_true", help="appearance gallery: up to 20 clothes views learned while the turban confirms her")
+    ap.add_argument("--w-turban", type=float, default=0.5, help="weight of the turban in the user score, rest = clothes (7.12; 0.5 = until now)")
     ap.add_argument("--search-lost", action="store_true", help="when LOST: slow turn on the spot toward her side, max one full turn, then hover")
     ap.add_argument("--no-freeze-stop", action="store_true", help="switch OFF the frozen-picture hover (on by default since 7.12)")
     ap.add_argument("--low-battery", type=int, default=F.LOW_BATTERY, help="stop following at this drone battery %% (default 30)")
@@ -286,7 +287,8 @@ def main():
                         print(f"  enrolled view {len(enrol)} (id {ids[k_e]})")
                 want_enrol["on"] = False
             if tmpl["t"] is not None and boxes:                # combined score decides who the user is
-                scores = [(ts + (gal.similarity(fr, b) if gal is not None else colour_similarity(tmpl["t"], fr, b))) / 2
+                w = a.w_turban                                 # 7.12 weighted mix: w x turban + (1-w) x clothes
+                scores = [w * ts + (1 - w) * (gal.similarity(fr, b) if gal is not None else colour_similarity(tmpl["t"], fr, b))
                           for ts, b in zip(scores, boxes)]
                 k_b = max(range(len(boxes)), key=lambda j: scores[j])
                 colour_box = boxes[k_b] if scores[k_b] >= COLOUR_MIN else None

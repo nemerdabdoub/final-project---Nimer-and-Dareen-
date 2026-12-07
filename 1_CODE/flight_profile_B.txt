@@ -1,1 +1,1 @@
---gallery --kd 0.1 --smooth 0.5 --search-lost --kd-fwd 0.2
+--gallery --kd 0.1 --predict --search-lost --kd-fwd 0.2

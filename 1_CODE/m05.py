@@ -61,6 +61,7 @@ TURBAN_HSV = [((165, 110, 70), (179, 255, 255))]
 # Strong saturation (>= 190) keeps skin and wooden walls out; hue 0-10 picked a stranger once -> 0-8. Twin: indoor
 # FOLLOWING 44 -> 73 %, outdoor labels unchanged (78 %, 0 false picks). The M05 tables keep TURBAN_HSV above.
 TURBAN_HSV_FLIGHT = [((165, 110, 70), (179, 255, 255)), ((0, 190, 40), (8, 255, 255))]
+WHITE_BALANCE = False   # 7.12 test: gray-world white balance before the colour check (removes the lamp colour cast)
 MIN_BLOB_AREA = 60                    # colour only: ignore specks smaller than this (pixels)
 HEAD_PART = 0.35                      # hybrid: look in the top 35% of each person box
 MIN_HEAD_FRACTION = 0.03              # hybrid: at least 3% of the head area turban-coloured ...
@@ -126,7 +127,15 @@ def read_labels(folder, img_path, shape):
     return user, other
 
 
+def gray_world(bgr):
+    """make the average colour of the picture grey: a warm lamp cast is divided out"""
+    m = bgr.reshape(-1, 3).mean(0) + 1e-6
+    return np.clip(bgr * (m.mean() / m), 0, 255).astype(np.uint8)
+
+
 def turban_mask(bgr):
+    if WHITE_BALANCE:
+        bgr = gray_world(bgr)
     hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
     # auto-gain: bring the average brightness up to about 110 first, so a dark picture still shows the colour
     v = hsv[:, :, 2].astype(np.float32)
