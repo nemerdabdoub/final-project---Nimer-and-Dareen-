@@ -28,6 +28,13 @@ Claude: ask for these numbers at the end of the field day and fill the table.
 Now: yaw P-controller keeps him centred, max stick 0.25, loop delay ~0.5 s -> a fast walker leaves the picture before the drone catches up.
 Idea: stronger turn near the image edge + predict where he will be (`--predict` Smith predictor already exists, not flown yet; needs the measured yaw rate, test B3b).
 Steps: twin run with/without edge boost -> only if better, field test with `--predict` and a higher max yaw (0.3-0.4) -> numbers in the field note.
+**Claude does this AUTOMATICALLY when Dareen says "flight day" (asked 7.12):**
+1. Morning, before leaving (laptop, GPU env, ~10 min per clip, run in the background): `python twin.py --video <25.11 walk clip> --seconds 0 --colour --model yolo11m.pt --sweep-edge`
+   on the 25.11 walking clips (`3_EVIDENCE/m06_tracking/live_20261125_162446_follow.mp4`, `live_20261125_163306_follow.mp4`, `3_EVIDENCE/2026-11-25/164955_recording_walk_60s.mp4`).
+   Pass to fly it: FOLLOWING clearly higher (>= +5 points on at least 2 clips) AND direction changes per minute not higher. Cloud result 7.12 (20.11 clip): no gain.
+2. If it passes: one extra short FOLLOW run with `--edge-extra <best> --predict` right after the normal one (same place, same walker), and compare the two in the field note.
+   If it does not pass: do not fly it; write "edge: no gain on N clips" in the field note.
+3. After the flight: run the same sweep on the new `_raw.mp4` clips (fast walks) so the decision rests on the newest footage.
 
 ## R6. TrackEval (HOTA / IDF1) - later, needs R3
 Not done yet. After the crossing clips are filmed: label with CVAT (one ID per person), then run TrackEval. Remind the user on every field day until done.
