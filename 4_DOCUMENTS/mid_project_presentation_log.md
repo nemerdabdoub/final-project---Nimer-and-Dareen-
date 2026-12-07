@@ -206,6 +206,7 @@ as a second characteristic that also gives the distance to the user.
 
 - 7.12: 'clothes decide' rejected by measurement (user 0.50-0.57 vs strangers up to 0.58); hue 0-10 rejected (locked a stranger) → hue 0-8 kept.
 - 7.12: 2-page plain tracking update for the meeting (`4_DOCUMENTS/Project3760_tracking_update_7.12.pdf`) - chart indoor 29 -> 44 -> 73 %, dropped ideas, next steps.
+- 7.12: frozen-picture stop (safety): lab library repeats the last frame and holds the stick on a stall -> hover after 0.6 s; offline 17/17 freezes caught, 0 false stops, found a real 89 s signal loss in our footage; centring quality measured from flight logs (centred ~30 %, TURN test turn-speed limited).
 
 ## 7. Teamwork and tools
 - Shared GitHub repo; a GitHub action @mentions the partner on every push; `UPDATES.md` log; a live "Project updates"

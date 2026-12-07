@@ -36,5 +36,10 @@ Steps: twin run with/without edge boost -> only if better, field test with `--pr
    If it does not pass: do not fly it; write "edge: no gain on N clips" in the field note.
 3. After the flight: run the same sweep on the new `_raw.mp4` clips (fast walks) so the decision rests on the newest footage.
 
+## R7. Frozen-picture stop, live check (2 min, BEFORE take-off)
+Drone ON THE GROUND, props not spinning, AUTO_TESTS running: pull the phone USB cable for 3 s, plug back.
+Pass: the laptop shows VIDEO FROZEN and says "Video frozen. Hovering." within ~1 s. Note it in the field note. (`2_MILESTONES/M06_safety_and_control_quality_07.12.md`)
+After the flight: `python m06_control_quality.py <new logs>` -> centred %, off-centre, direction changes vs the 25.11 baseline.
+
 ## R6. TrackEval (HOTA / IDF1) - later, needs R3
 Not done yet. After the crossing clips are filmed: label with CVAT (one ID per person), then run TrackEval. Remind the user on every field day until done.

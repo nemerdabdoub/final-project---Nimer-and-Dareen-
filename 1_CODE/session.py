@@ -111,6 +111,7 @@ def main():
     ap.add_argument("--auto-advance", action="store_true", help="simulator test only: SPACE pressed by itself")
     ap.add_argument("--auto", action="store_true",
                     help="AUTOMATIC: 10 s countdown -> take off -> climb to ~1.5 m -> TURN -> FOLLOW -> SIDE -> land")
+    ap.add_argument("--no-freeze-stop", action="store_true", help="switch OFF the frozen-picture hover (on by default since 7.12)")
     ap.add_argument("--low-battery", type=int, default=F.LOW_BATTERY, help="stop following at this drone battery %% (default 30)")
     ap.add_argument("--only", default="", help='auto steps to run, e.g. "FOLLOW TEST,ORBIT TEST" (default: TURN, FOLLOW, SIDE, ORBIT)')
     ap.add_argument("--fast", type=float, default=1.0, help="simulator test only: multiply step times (0.2 = 5x shorter)")
@@ -131,6 +132,7 @@ def main():
     fol, ctl = F.Follower(), None
     fps, t_prev, n = 0.0, time.perf_counter(), 0
     drone_batt, low_batt = "", False
+    watch, frozen = F.FrozenWatch(freeze_s=1e9 if a.no_freeze_stop else F.FREEZE_S), False   # frozen-picture stop (7.12)
     pulses, pend = [], None                    # automatic turns: [(t_start, yaw, seconds, label)], delay watch
     busy = {"txt": ""}
     enrol, tmpl, want_enrol, last_e = [], {"t": None}, {"on": False}, [0.0]
@@ -207,10 +209,16 @@ def main():
         while True:
             fr = drone.get_frame()
             if fr is None:
+                if real and watch.update(None, time.perf_counter()):
+                    drone.stop()                               # no video at all -> hover (a held stick would keep moving)
                 time.sleep(0.01)
                 continue
             fr = fr.copy()
             now = time.perf_counter()
+            was_frozen, frozen = frozen, watch.update(fr, now)
+            if frozen and not was_frozen:
+                events.append((round(now - t0, 2), "VIDEO FROZEN - hover"))
+                say("Video frozen. Hovering.")
             t = now - t0
             H, W = fr.shape[:2]
             name, mode, secs, pilot, user = STEPS[step]
@@ -249,7 +257,7 @@ def main():
                 except Exception:
                     pass
             yaw = fwd = side = 0.0
-            if running and not low_batt:
+            if running and not low_batt and not frozen:
                 if mode in ("TURN", "FOLLOW", "SIDE", "ABOVE", "ORBIT"):
                     yaw, fwd = ctl.step(box, state, W, H)
                     side = ctl.side
@@ -287,14 +295,14 @@ def main():
                         end_step()
                 if running and secs and now - step_t0 >= secs * a.fast:
                     end_step()
-            elif low_batt:
+            elif low_batt or frozen:
                 drone.stop()
             fps = 0.9 * fps + 0.1 / max(1e-3, now - t_prev) if n else 0.0
             t_prev = now
             rows.append([round(t, 2), name, int(running), state, fol.user_id if box is not None else "",
                          *(box or ["", "", "", ""]), round(yaw, 3), round(fwd, 3), round(side, 3), round(fps, 1), drone_batt])
             # ---- picture: boxes + guidance
-            F.draw(fr, boxes, ids, box, state if not low_batt else "LOW_BATTERY", fol.user_id, yaw, fwd, fps,
+            F.draw(fr, boxes, ids, box, "LOW_BATTERY" if low_batt else ("VIDEO_FROZEN" if frozen else state), fol.user_id, yaw, fwd, fps,
                    f"SESSION {step + 1}/{len(STEPS)}: {name}  {'RUNNING' if running else 'press SPACE to start'}"
                    + (f"  {max(0, secs - (now - step_t0)):.0f}s left" if running and secs else ""), scores)
             text_lines(fr, ["PILOT: " + l if i == 0 else "       " + l for i, l in enumerate(wrap(pilot))], 100, (0, 255, 255))

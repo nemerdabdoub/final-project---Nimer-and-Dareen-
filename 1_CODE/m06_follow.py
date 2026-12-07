@@ -82,6 +82,43 @@ def clip(v, m):
     return max(-m, min(m, v))
 
 
+# FROZEN-PICTURE STOP (7.12): the lab library returns the LAST frame again when the video stream stalls
+# (scrcpy getLastFrame), and a virtual stick stays HELD until the next move() -> a frozen picture would keep the drone
+# turning on an old image. Standard in every follow-me drone: no fresh video -> hover. Here: the centre of the picture
+# (DJI Fly overlays at the edges keep changing) has not changed for FREEZE_S, or no frame at all for FREEZE_S -> stop.
+FREEZE_S = 0.6          # s without a new picture -> hover (loop delay ~0.5 s; at yaw 0.2 this is <= ~11 degrees extra)
+FREEZE_DIFF = 0.05      # mean grey change (0-255) of the 96x54 centre thumbnail below this = the same picture
+
+
+class FrozenWatch:
+    def __init__(self, freeze_s=FREEZE_S, diff=FREEZE_DIFF):
+        self.freeze_s, self.diff = freeze_s, diff
+        self.prev = None
+        self.t_new = None                       # time the picture last changed (or the last frame arrived)
+        self.events = 0                         # how many times a freeze started
+        self.was = False
+
+    def update(self, frame, now):
+        """frame = None (no frame) or a BGR image; returns True while the picture is frozen"""
+        if frame is not None:
+            H, W = frame.shape[:2]
+            c = frame[int(0.2 * H):int(0.8 * H), int(0.2 * W):int(0.8 * W)]
+            g = cv2.resize(cv2.cvtColor(c, cv2.COLOR_BGR2GRAY), (96, 54), interpolation=cv2.INTER_AREA).astype(np.float32)
+            if self.prev is None or float(np.abs(g - self.prev).mean()) >= self.diff:
+                self.t_new = now
+            self.prev = g
+        elif self.t_new is None:
+            self.t_new = now
+        f = self.frozen(now)
+        if f and not self.was:
+            self.events += 1
+        self.was = f
+        return f
+
+    def frozen(self, now):
+        return self.t_new is not None and now - self.t_new > self.freeze_s
+
+
 class Follower:
     """Sticky-ID user choice + safety state. Feed it boxes, ids and the turban pick of one frame."""
 
@@ -233,7 +270,7 @@ class Controller:
 
 def draw(fr, boxes, ids, box, state, uid, yaw, fwd, fps, head, scores):
     """Box tags show the USER SCORE (is this our user? 0..1), not YOLO's detection confidence."""
-    col = {"FOLLOWING": (0, 220, 0), "UNSURE": (0, 200, 255), "LOST": (0, 0, 255), "LOW_BATTERY": (0, 0, 255)}[state]
+    col = {"FOLLOWING": (0, 220, 0), "UNSURE": (0, 200, 255), "LOST": (0, 0, 255), "LOW_BATTERY": (0, 0, 255), "VIDEO_FROZEN": (0, 0, 255)}[state]
     for b, tid, sc in zip(boxes, ids, scores):
         if b != box:
             cv2.rectangle(fr, tuple(b[:2]), tuple(b[2:]), (255, 120, 0), 2)
@@ -246,6 +283,8 @@ def draw(fr, boxes, ids, box, state, uid, yaw, fwd, fps, head, scores):
                 cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
     H = fr.shape[0]
     cv2.putText(fr, head, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
+    if state == "VIDEO_FROZEN":
+        cv2.putText(fr, "VIDEO FROZEN - HOVERING", (40, fr.shape[0] // 2), cv2.FONT_HERSHEY_SIMPLEX, 1.6, (0, 0, 255), 4)
     if state == "LOW_BATTERY":
         cv2.putText(fr, "DRONE BATTERY LOW - LAND NOW", (40, fr.shape[0] // 2), cv2.FONT_HERSHEY_SIMPLEX, 1.6, (0, 0, 255), 4)
     cv2.putText(fr, f"{state}   yaw {yaw:+.2f}  fwd {fwd:+.2f}   {fps:4.1f} FPS", (10, H - 20),
@@ -261,6 +300,7 @@ def main():
     ap.add_argument("--side", action="store_true", help="SIDE mode: also slide sideways with the user (test after FOLLOW TEST)")
     ap.add_argument("--forward", action="store_true", help="also send forward/back (distance)")
     ap.add_argument("--model", default="yolo11n.pt")
+    ap.add_argument("--no-freeze-stop", action="store_true", help="switch OFF the frozen-picture hover (on by default since 7.12)")
     ap.add_argument("--no-raw", action="store_true", help="do NOT save the clean (no boxes) video <name>_raw.mp4 (saved by default since 7.12)")
     ap.add_argument("--tracker", default="botsort")
     ap.add_argument("--max-yaw", type=float, default=0.25)
@@ -302,10 +342,11 @@ def main():
     send = drone is not None and not a.dry
     part, wsize = 0, None
     writer, rwriter, rows, n, t_start = None, None, [], 0, time.perf_counter()
-    counts = {"FOLLOWING": 0, "UNSURE": 0, "LOST": 0, "LOW_BATTERY": 0}
+    counts = {"FOLLOWING": 0, "UNSURE": 0, "LOST": 0, "LOW_BATTERY": 0, "VIDEO_FROZEN": 0}
     real = drone is not None and hasattr(drone, "battery_percent") and not os.environ.get("DRONE_SIM")
     drone_batt, low_batt, was_airborne, landed_at = "", False, False, None
     fps, t_prev = 0.0, time.perf_counter()
+    watch, frozen = FrozenWatch(freeze_s=1e9 if a.no_freeze_stop else FREEZE_S), False   # frozen-picture stop (live only)
     try:                                                       # laptop battery in the log = clean, comparable speed results
         import psutil
     except ImportError:
@@ -345,10 +386,13 @@ def main():
             else:
                 fr = drone.get_frame()
                 if fr is None:
+                    if send and watch.update(None, time.perf_counter()):
+                        drone.stop()                           # no video at all -> hover (stick would stay held)
                     time.sleep(0.01)
                     continue
                 fr = fr.copy()
                 t = time.perf_counter() - t_start
+                frozen = watch.update(fr, time.perf_counter())
             if a.seconds and t >= a.seconds:
                 break
             H, W = fr.shape[:2]
@@ -384,6 +428,8 @@ def main():
                     pass
             if low_batt:
                 state = "LOW_BATTERY"                             # never follow on a low battery
+            elif frozen:
+                state = "VIDEO_FROZEN"                            # old picture -> never steer on it, hover
             yaw, fwd = ctl.step(box, state, W, H)
             if send:
                 if state == "FOLLOWING":
