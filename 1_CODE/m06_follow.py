@@ -258,6 +258,7 @@ def main():
     ap.add_argument("--side", action="store_true", help="SIDE mode: also slide sideways with the user (test after FOLLOW TEST)")
     ap.add_argument("--forward", action="store_true", help="also send forward/back (distance)")
     ap.add_argument("--model", default="yolo11n.pt")
+    ap.add_argument("--no-raw", action="store_true", help="do NOT save the clean (no boxes) video <name>_raw.mp4 (saved by default since 7.12)")
     ap.add_argument("--tracker", default="botsort")
     ap.add_argument("--max-yaw", type=float, default=0.25)
     ap.add_argument("--seconds", type=float, default=0, help="stop after N s (0 = until Esc / end)")
@@ -296,7 +297,7 @@ def main():
         drone = Drone().__enter__()
     send = drone is not None and not a.dry
     part, wsize = 0, None
-    writer, rows, n, t_start = None, [], 0, time.perf_counter()
+    writer, rwriter, rows, n, t_start = None, None, [], 0, time.perf_counter()
     counts = {"FOLLOWING": 0, "UNSURE": 0, "LOST": 0, "LOW_BATTERY": 0}
     real = drone is not None and hasattr(drone, "battery_percent") and not os.environ.get("DRONE_SIM")
     drone_batt, low_batt, was_airborne, landed_at = "", False, False, None
@@ -397,6 +398,7 @@ def main():
                          yaw, fwd, round(fps, 1), batt, plugged, drone_batt])
             tag = head + ("" if not a.colour else ("  + colour (enrolled)" if template is not None else
                                                    "  + colour: NOT enrolled - user alone in view, press E"))
+            raw = None if a.no_raw else fr.copy()               # CLEAN frame (no boxes/text) saved next to the annotated video
             draw(fr, boxes, ids, box, state, fol.user_id, yaw, fwd, fps, tag, scores)
             if a.seconds:                                       # big countdown so everyone sees when the test ends
                 left = max(0, a.seconds - t)
@@ -404,12 +406,19 @@ def main():
                 cv2.putText(fr, f"{left:4.0f} s left", (fr.shape[1] - 330, 110), cv2.FONT_HERSHEY_SIMPLEX, 1.6, (0, 255, 255), 3)
             if writer is not None and (W, H) != wsize:   # picture size changed (e.g. DJI Fly view switched): new file part
                 writer.release()
-                writer, part = None, part + 1
+                if rwriter is not None:
+                    rwriter.release()
+                writer, rwriter, part = None, None, part + 1
             if writer is None:
                 wsize = (W, H)
                 writer = cv2.VideoWriter(str(OUT / f"{name}_follow{'' if part == 0 else f'_part{part}'}.mp4"), cv2.VideoWriter_fourcc(*"mp4v"),
                                          vfps if cap is not None else 15, (W, H))
+                if raw is not None:
+                    rwriter = cv2.VideoWriter(str(OUT / f"{name}_raw{'' if part == 0 else f'_part{part}'}.mp4"), cv2.VideoWriter_fourcc(*"mp4v"),
+                                              vfps if cap is not None else 15, (W, H))
             writer.write(fr)
+            if rwriter is not None and raw is not None:
+                rwriter.write(raw)
             n += 1
             if landed_at is not None:
                 print(f"  landed (DJI Fly shows Take Off again) at {landed_at:.0f} s - recording stopped.")
@@ -434,6 +443,8 @@ def main():
             cap.release()
         if writer is not None:
             writer.release()
+        if rwriter is not None:
+            rwriter.release()
     with open(OUT / f"{name}_follow.csv", "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["time_s", "state", "user_id", "x1", "y1", "x2", "y2", "yaw", "forward", "fps",

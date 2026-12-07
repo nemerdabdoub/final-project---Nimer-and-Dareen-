@@ -2,12 +2,13 @@
 
 ## R1. Real-flight tracker test (not only the twin)
 Why: BoT-SORT was chosen on recorded clips and in the twin. A tracker choice must also be checked on REAL flight footage.
-1. In DJI Fly start recording on the drone's built-in storage at take-off (clean footage, no overlays); our `_follow.mp4` has boxes drawn on it, so it cannot be re-run.
+1. **Automatic since 7.12:** `m06_follow.py` now saves a CLEAN video `<name>_raw.mp4` (no boxes/text, same frames the tracker saw) next to the annotated `<name>_follow.mp4`
+   (`--no-raw` switches it off). Tested offline on a recorded clip; the live path uses the same writer code, check the file exists after the first live test.
+   Optional extra (better quality, not needed for the tracker test): tap the record button in DJI Fly (in the mirrored window) before take-off and stop after landing; the clip stays on the drone/phone - check where in the app.
 2. Fly the normal AUTO_TESTS + the crossing scenes (3 people). Keep the `_follow.csv` as always.
 3. Back at the laptop: copy the drone clip, run the six trackers on it (`m06_track.py`, same grid as 24.11), then
    `python m06_loss_recovery.py <folder>` -> losses / recovery / longest unbroken per tracker on REAL footage.
 4. Write the result in `M06_field_day_<date>.md` next to the twin prediction (twin vs real = validation of the twin).
-Open code idea (after a dry-run test, never untested before a flight): `--save-raw` in `m06_follow.py` to write the clean frames too.
 
 ## R2. Out-of-frame behaviour (the drone does not search far)
 Now: UNSURE (< 2 s lost) = slow turn toward the side she left (SEARCH_YAW 0.15), LOST (>= 2 s) = hover. No forward/back search.
@@ -16,5 +17,17 @@ Test: walk out of frame left/right, count seconds until re-found; note it in the
 ## R3. Real HOTA / IDF1 inputs
 Film the crossing scenes (3 people, clear ID swaps), 1-2 min each, so they can be labelled in CVAT with one track ID per person.
 
-## R4. Live YOLO11m on battery
-Log live FPS (battery, cabled phone). If < 15 -> YOLO11n. Write the number down.
+## R4. Final YOLO choice backed by real data (11n vs 11m)
+Write all of these in the field note (one small table), then state the final choice:
+- live FPS on battery, cabled phone: 11m and 11n (rule: 11m if >= 15 FPS);
+- CPU-only FPS on the flight laptop: 11m and 11n (`m06_follow.py --video CLIP --seconds 60` with the GPU hidden: `set CUDA_VISIBLE_DEVICES=` first) - 11m was 6.5 FPS on CPU on 23.11, 11n not re-measured;
+- accuracy on real flight footage (follow % and wrong-person frames) if both models were flown.
+Claude: ask for these numbers at the end of the field day and fill the table.
+
+## R5. Catching him at the edge (idea, test in the twin FIRST)
+Now: yaw P-controller keeps him centred, max stick 0.25, loop delay ~0.5 s -> a fast walker leaves the picture before the drone catches up.
+Idea: stronger turn near the image edge + predict where he will be (`--predict` Smith predictor already exists, not flown yet; needs the measured yaw rate, test B3b).
+Steps: twin run with/without edge boost -> only if better, field test with `--predict` and a higher max yaw (0.3-0.4) -> numbers in the field note.
+
+## R6. TrackEval (HOTA / IDF1) - later, needs R3
+Not done yet. After the crossing clips are filmed: label with CVAT (one ID per person), then run TrackEval. Remind the user on every field day until done.
