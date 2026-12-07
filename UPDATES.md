@@ -1,5 +1,5 @@
 # Updates log (newest first)
-**LATEST PUSHES:** Dareen 6.12 – M06 losses + recovery time script and results (`m06_loss_recovery.py`), requirement trace against the signed plan, summary draft updated · Nimer 30.11 – **YES to YOLO11m**: AUTO_TESTS + SHORT_LOWBATT now `--model yolo11m.pt` · Nimer 30.11 – Hebrew copy of the task list `2_MILESTONES/TASKS_TRIAGE_30.11_HE.md` · Nimer 30.11 – one triaged task list for both (P0–P3, owners, dates) `2_MILESTONES/TASKS_TRIAGE_30.11.md` · Dareen 26.11 04:00 – twin accuracy sweep + all 6 trackers + YOLO26 vs hand labels (YOLO11m/26m 78–80 % vs 11n 71 %; trackers tied, keep BoT-SORT) · Dareen 26.11 01:25 – twin vs hand labels · Dareen 26.11 01:24 – session handoff note · Nimer 25.11 16:40 – orbit simulator. **Next:** fly AUTO_TESTS on YOLO11m (≥ 80 % FOLLOWING) + film crossing clips (3 people).
+**LATEST PUSHES:** Dareen 7.12 – commitments table for 12.12–3.1 (owners + dates, to fill with Gabi) + `contrib_log.py` · Dareen 6.12 – M06 losses + recovery time script and results (`m06_loss_recovery.py`), requirement trace against the signed plan, summary draft updated · Nimer 30.11 – **YES to YOLO11m**: AUTO_TESTS + SHORT_LOWBATT now `--model yolo11m.pt` · Nimer 30.11 – Hebrew copy of the task list `2_MILESTONES/TASKS_TRIAGE_30.11_HE.md` · Nimer 30.11 – one triaged task list for both (P0–P3, owners, dates) `2_MILESTONES/TASKS_TRIAGE_30.11.md` · Dareen 26.11 04:00 – twin accuracy sweep + all 6 trackers + YOLO26 vs hand labels (YOLO11m/26m 78–80 % vs 11n 71 %; trackers tied, keep BoT-SORT) · Dareen 26.11 01:25 – twin vs hand labels · Dareen 26.11 01:24 – session handoff note · Nimer 25.11 16:40 – orbit simulator. **Next:** fly AUTO_TESTS on YOLO11m (≥ 80 % FOLLOWING) + film crossing clips (3 people).
 
 **>>> DAREEN'S OPEN TASKS - ONE LIST (updated 24.11, 02:30). Tick [x] when done. <<<**
 Model decision now: **M05 delivered 23.11 = hybrid YOLO11n + turban. Proposal 24.11 = hybrid YOLO11m** (final only if Nimer agrees AND field speed holds).
@@ -30,6 +30,8 @@ D. M06 tracking (due 7.12) - task list in `2_MILESTONES/mentor_plan.md`; first s
 
 FYI: Windows power mode on charger was set to "Best performance" (24.11). Mentor coach panel hidden this session (files kept; "open the mentor panel").
 
+
+**Dareen 7.12 (with Claude): shared accountability tools for the stretch 12.12–3.1.** `2_MILESTONES/COMMITMENTS_12.12-3.1.md` = one table (deliverable, owner, due date, where the evidence shows, status) for both of us, to be filled after the 7.12 meeting with Gabi; rule: reply within 24 h, push + one UPDATES line per deliverable, say 48 h ahead if a date slips. `1_CODE/contrib_log.py` = dated list of one author's own commits from git (facts only; each of us can run it for himself/herself). Open: fill owners and dates after the call.
 
 **Dareen 6.12 (M06, with Claude): plan trace + losses / recovery time.** Read against the signed work plan: its M06 test line asks for
 60 s continuous tracking with the **number of tracking losses and recovery time** documented, a tracker comparison table and a demo
