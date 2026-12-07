@@ -1,3 +1,5 @@
+**Flight day = one menu: `FLIGHT_DAY.bat` + `2_MILESTONES/FLIGHT_DAY_SIMPLE_PLAN.md` (RUN A = today's version, RUN B = `1_CODE/flight_profile_B.txt`).**
+
 # Is everything integrated and working together? (7.12, Dareen) - checked in the code, not from memory
 
 Flights run **`AUTO_TESTS.bat` -> `session.py --auto --model yolo11m.pt`**. `m06_follow.py` = one live test at a time;
@@ -21,6 +23,7 @@ Flights run **`AUTO_TESTS.bat` -> `session.py --auto --model yolo11m.pt`**. `m06
 | Edge boost (`--edge-extra`) | off (**added to session 7.12**) | off | off | twin 20.11 clip: no gain -> R5 on flight day |
 | Search < 2 s (slow turn toward her side) | ON | - (not sent) | ON | twin |
 | **Search when LOST** (one full turn on the spot) | off `--search-lost` | off | off | smoke test only - **twin test pending** |
+| **Distance PD** (`--kd-fwd`, smoothed height first) | off (session) | - | - (no forward model) | synthetic check: brakes earlier when she walks closer; tune in flight |
 | Distance (forward/back, P on box height) | ON in FOLLOW/SIDE/ORBIT | `--forward` | - (twin has no forward model) | flights: stops at target size |
 | Side slide / orbit | ON in SIDE / ORBIT steps | `--side` | `--side` | flights 25.11 (SIDE 13 direction changes/min) |
 | People-close hold (only turning allowed) | ON | - | - | in code; seen in simulator run |
@@ -28,7 +31,8 @@ Flights run **`AUTO_TESTS.bat` -> `session.py --auto --model yolo11m.pt`**. `m06
 | **Frozen-picture hover** | ON | ON | - | offline 17/17, 0 false stops; live check R7 |
 | FORCE_LAND.bat | ON | ON | - | flown 12.11 + 25.11 |
 | Voice commands to the user | ON | - | - | flights 25.11 |
-| Camera tilt (`gimbal.py`) | only in the FROM ABOVE step (-30 deg, then level) | - | - | table test 25.11; portrait layout only |
+| Camera tilt (`gimbal.py`) | FROM ABOVE step (-30 deg, then level) | - | - | table test 25.11; portrait layout only |
+| **Camera auto-tilt in 8-deg steps** (`--auto-tilt`, sticks released while the handle is dragged) | off (session) | - | - | simulator: runs; **ground check G2 on the flight screen first** |
 | Clean video for tracker re-runs (R1) | ON (**added to session 7.12** - before it was only in m06_follow) | ON | - | simulator run 7.12: `session_..._raw.mp4` written |
 | Logs (CSV per frame + events) | ON | ON | CSV | - |
 
@@ -49,8 +53,8 @@ Flights run **`AUTO_TESTS.bat` -> `session.py --auto --model yolo11m.pt`**. `m06
 ## Ideas checked and NOT added (with the reason)
 | idea | decision | why |
 |---|---|---|
-| Gimbal follows the user up/down all the time (industry gimbals do this) | not now | our tilt is a screen DRAG through ADB on the same touch screen as the virtual sticks (risk of touch conflict), the angle is not read back, and it is measured in portrait only. Fixed tilt per height is safer: -30 deg in FROM ABOVE |
-| PD on distance too | not now | box height jumps with every step (legs), a D term would amplify it; smoothing the height first is the better first try (note for semester B) |
+| Gimbal follows the user up/down all the time | **changed 7.12: coded as STEP tilt** (`--auto-tilt`) | continuous tracking is impossible with a 1.5 s screen drag and no angle read-back; steps of 8 deg, max one per 4 s, -60..+10 deg, sticks released during the drag (no touch conflict). Needs G2 (tilt works on the flight screen) |
+| PD on distance too | **changed 7.12: coded** (`--kd-fwd`) | the height is smoothed first (steps make it jump), then D; can only be tested in flight (RUN B) |
 | Team A's "distance to the predicted spot" for long gaps | partly | we use position only for < 1 s (re-lock); for longer gaps a stranger can be standing there, so turban + clothes/gallery decide |
 | Climb to search | ask Gabi | safety indoors and near people; yaw-only search is coded instead |
 

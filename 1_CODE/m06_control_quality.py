@@ -86,16 +86,27 @@ def main():
     ap.add_argument("files", nargs="*")
     ap.add_argument("--w", type=int, default=1080)
     ap.add_argument("--h", type=int, default=608)
+    ap.add_argument("--today", action="store_true", help="all of today's logs in 3_EVIDENCE/m06_tracking (session logs split per test)")
     ap.add_argument("--out", default=str(ROOT / "M05_data" / "results" / "control_quality_07.12" / "flight_table.md"))
     a = ap.parse_args()
     runs = [(Path(p).name, p, None) for p in a.files] if a.files else [(n, EV / c, s) for n, c, s in FLIGHTS]
+    if a.today:
+        import time as _t
+        day = _t.strftime("%Y%m%d")
+        runs = []
+        for p in sorted(EV.glob(f"*{day}*.csv")):
+            if p.name.startswith("session_"):
+                runs += [(f"{p.stem} {st}", p, st) for st in ("TURN", "FOLLOW", "SIDE", "ORBIT", "FROM ABOVE")]
+            else:
+                runs.append((p.stem, p, None))
+        a.out = str(ROOT / "M05_data" / "results" / f"control_quality_{day}.md")
     cols = ["dur_s", "following_s", "centred_%", "mean_abs_x", "rms_x", "edge_%", "yaw_at_max_%", "flips_per_min", "size_err"]
     lines = ["| run | " + " | ".join(cols) + " |", "|---" * (len(cols) + 1) + "|"]
     for name, path, step in runs:
         q = quality(load(path, step), a.w, a.h)
         lines.append(f"| {name} | " + " | ".join(str(q.get(c, "-")) for c in cols) + " |")
     print("\n".join(lines))
-    if not a.files:
+    if not a.files or a.today:
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
         Path(a.out).write_text("\n".join(lines) + "\n", encoding="utf-8")
         print("->", a.out)

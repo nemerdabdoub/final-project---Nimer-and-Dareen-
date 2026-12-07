@@ -116,6 +116,8 @@ def main():
     ap.add_argument("--delay", type=float, default=0.5, help="loop delay for --predict (s)")
     ap.add_argument("--yaw-rate", type=float, default=90.0, help="deg/s at full yaw stick for --predict")
     ap.add_argument("--edge-extra", type=float, default=0.0, help="extra yaw cap near the picture edge (off by default; R5)")
+    ap.add_argument("--kd-fwd", type=float, default=0.0, help="PD on distance: D gain on how fast her size changes (0 = P only)")
+    ap.add_argument("--auto-tilt", action="store_true", help="camera tilts in 8-deg steps to keep her in the picture (off; ground check G2 first)")
     ap.add_argument("--kd", type=float, default=0.0, help="PD: D gain on the off-centre speed (0 = P only, as flown 25.11)")
     ap.add_argument("--smooth", type=float, default=0.0, help="smooth the user position (0 = off)")
     ap.add_argument("--gallery", action="store_true", help="appearance gallery: up to 20 clothes views learned while the turban confirms her")
@@ -143,6 +145,10 @@ def main():
     fps, t_prev, n = 0.0, time.perf_counter(), 0
     drone_batt, low_batt = "", False
     said_lost = {"on": False}
+    # AUTO TILT (7.12, off by default, --auto-tilt): camera tilts in 8-degree STEPS when the user sits too low in the picture
+    # (drone above her) or her head is cut at the top, for >= 1.5 s; one step at a time, 4 s apart, angle kept in -60..+10
+    # (estimated: start = level). The sticks are RELEASED while the camera handle is dragged (no two touches at once).
+    tilt = {"busy": False, "deg": 0.0, "since": None, "dir": 0, "last": -99.0, "n": 0}
     gal = Gallery() if a.gallery else None             # appearance gallery (7.12, off by default)
     watch, frozen = F.FrozenWatch(freeze_s=1e9 if a.no_freeze_stop else F.FREEZE_S), False   # frozen-picture stop (7.12)
     pulses, pend = [], None                    # automatic turns: [(t_start, yaw, seconds, label)], delay watch
@@ -173,7 +179,8 @@ def main():
         running, step_t0 = True, time.perf_counter()
         fol = F.Follower()
         ctl = F.Controller(a.max_yaw, mode in ("FOLLOW", "SIDE", "ORBIT"), a.predict, a.delay, a.yaw_rate, use_side=(mode == "SIDE"),
-                           edge_extra=a.edge_extra, kd=a.kd, smooth=a.smooth, search_s=F.SEARCH_FULL_S if a.search_lost else 0.0)
+                           edge_extra=a.edge_extra, kd=a.kd, smooth=a.smooth, search_s=F.SEARCH_FULL_S if a.search_lost else 0.0,
+                           kd_fwd=a.kd_fwd)
         pulses = []
         now = time.perf_counter()
         if mode == "ABOVE" and real:
@@ -278,7 +285,27 @@ def main():
                 except Exception:
                     pass
             yaw = fwd = side = 0.0
-            if running and not low_batt and not frozen:
+            if a.auto_tilt and real and running and mode != "ABOVE" and state == "FOLLOWING" and box is not None and not tilt["busy"]:
+                top, cy = box[1] / H, (box[1] + box[3]) / 2 / H
+                d = 1 if top < 0.03 else (-1 if cy > 0.70 else 0)          # +1 = tilt up, -1 = tilt down
+                if d == 0 or d != tilt["dir"]:
+                    tilt["dir"], tilt["since"] = d, now
+                elif now - tilt["since"] >= 1.5 and now - tilt["last"] >= 4.0 and -60 <= tilt["deg"] + 8 * d <= 10:
+                    tilt.update(busy=True, last=now, n=tilt["n"] + 1)
+                    tilt["deg"] += 8 * d
+                    events.append((round(t, 2), f"AUTO TILT {8 * d:+d} deg -> about {tilt['deg']:+.0f} deg"))
+                    import gimbal
+
+                    def _tilt(step=8 * d):
+                        try:
+                            gimbal.tilt_by(step)
+                        finally:
+                            tilt["busy"] = False
+                    drone.stop()
+                    threading.Thread(target=_tilt, daemon=True).start()
+            if tilt["busy"]:
+                drone.stop()                                   # camera handle is being dragged: no stick touch meanwhile
+            elif running and not low_batt and not frozen:
                 if mode in ("TURN", "FOLLOW", "SIDE", "ABOVE", "ORBIT"):
                     yaw, fwd = ctl.step(box, state, W, H)
                     side = ctl.side

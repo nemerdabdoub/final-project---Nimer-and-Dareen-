@@ -222,9 +222,13 @@ class Controller:
     from the seen error: x_pred = x_seen - (degrees turned in the last DELAY s) / (HFOV/2)."""
 
     def __init__(self, max_yaw, use_forward, predict=False, delay=0.5, yaw_rate=90.0, hfov=118.0, use_side=False, edge_extra=0.0,
-                 kd=0.0, smooth=0.0, search_s=0.0):
+                 kd=0.0, smooth=0.0, search_s=0.0, kd_fwd=0.0):
         self.max_yaw, self.use_forward, self.use_side = max_yaw, use_forward, use_side
         self.kd, self.smooth, self.search_s = kd, smooth, search_s     # all 0 = the 25.11 behaviour
+        self.kd_fwd = kd_fwd                            # PD on DISTANCE (7.12, off): D on how fast her size changes
+        self.h_f = self.h_prev = None                   # smoothed box height (steps make the height jump) and the previous one
+        self.dh = 0.0
+        self.th_prev = None
         self.x_f = self.x_prev = self.t_prev = None     # smoothed position, previous one (for D), its time
         self.dx = 0.0                                   # smoothed speed of the off-centre error (per s)
         self.lost_t = None                              # when the LOST state started (search timer)
@@ -272,12 +276,22 @@ class Controller:
                 else:
                     cap = self.max_yaw + self.edge_extra * max(0.0, abs(x_err) - EDGE_START) / (1.0 - EDGE_START)
                     want_yaw = clip(K_YAW * x_err + self.kd * self.dx, cap)
-            h_err = TARGET_H - (y2 - y1) / H
+            h = (y2 - y1) / H
+            if self.kd_fwd > 0:                         # distance PD: smooth the height first (legs/steps), then D
+                self.h_f = h if self.h_f is None else 0.6 * self.h_f + 0.4 * h
+                h = self.h_f
+            h_err = TARGET_H - h
+            if self.kd_fwd > 0:
+                if self.h_prev is not None and self.th_prev is not None and now - self.th_prev > 1e-3:
+                    self.dh = 0.6 * self.dh + 0.4 * (h_err - self.h_prev) / (now - self.th_prev)
+                self.h_prev, self.th_prev = h_err, now
             if self.use_forward and abs(h_err) > H_DEAD:
-                want_fwd = clip(K_FWD * h_err, MAX_FWD)
+                want_fwd = clip(K_FWD * h_err + self.kd_fwd * self.dh, MAX_FWD)
         if state != "FOLLOWING":
             self.x_f = self.x_prev = None
             self.dx = 0.0
+            self.h_f = self.h_prev = None
+            self.dh = 0.0
         if state == "LOST" and self.lost_t is None:
             self.lost_t = now
         searching = (self.search_s > 0 and self.seen and state == "LOST" and self.lost_t is not None
