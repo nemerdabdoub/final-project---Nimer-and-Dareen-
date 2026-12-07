@@ -205,7 +205,7 @@ as a second characteristic that also gives the distance to the user.
 - 7.12: indoor follow failures traced to one too-strict rule in `Follower` (only the turban could take back a new tracker number); first fix made it worse (11 %), timeline showed why, fixed.
 
 - 7.12: 'clothes decide' rejected by measurement (user 0.50-0.57 vs strangers up to 0.58); hue 0-10 rejected (locked a stranger) → hue 0-8 kept.
-- 7.12: 4-page tracking summary for Gabi (`4_DOCUMENTS/Tracking_for_Gabi_07.12.pdf`) - chart indoor 29 -> 44 -> 73 %, rejected ideas table, plan trace.
+- 7.12: 2-page plain tracking update for the meeting (`4_DOCUMENTS/Project3760_tracking_update_7.12.pdf`) - chart indoor 29 -> 44 -> 73 %, dropped ideas, next steps.
 
 ## 7. Teamwork and tools
 - Shared GitHub repo; a GitHub action @mentions the partner on every push; `UPDATES.md` log; a live "Project updates"
