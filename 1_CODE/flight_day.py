@@ -117,7 +117,7 @@ def main():
         lines.append(f"| {title} | {time.strftime('%H:%M', time.localtime(t0))} | {(time.time() - t0) / 60:.1f} | "
                      f"{'; '.join(ans) or '-'} | {files} |")
         note.write_text("\n".join(lines) + "\n", encoding="utf-8")      # saved after every step: nothing lost if it stops
-    if not a.rehearse:
+    if not a.rehearse and len(lines) > 5:              # at least one step done or skipped
         lines += ["", "## Next (Claude, after 'flight day done')",
                   "A vs B table, FPS live on battery from the CSVs (R4), tracker re-runs on the CLEAN videos (R1), losses/recovery,",
                   "crossing clips for CVAT (R3/R6), delay x10 mean +- sd, control quality vs 25.11."]
