@@ -1,0 +1,129 @@
+"""FLIGHT DAY GUIDE (7.12) - the whole field day in ONE program, step by step. Start: double-click FLIGHT_DAY.bat.
+
+For every step it shows a card: battery, what the PILOT / USER / HELPERS do, what is filmed (automatically), the pass line.
+Enter = start the step, S = skip it, Q = end the day. After each step it asks 1-2 short questions and writes everything
+(times, answers, the video/CSV files made) into the field note 2_MILESTONES/M06_field_day_<date>.md by itself.
+The order is fixed (decided 7.12 after the 25.11 day got confusing). The user follows the printed WALKING CARD
+(4_DOCUMENTS/WALKING_CARD.pdf): 2 beeps = new test, 1 beep = next move, 3 fast beeps = warning.
+  python flight_day.py              the real day
+  python flight_day.py --rehearse   print every card and the exact command, run nothing (practice at home)
+"""
+import argparse
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+EV = ROOT / "3_EVIDENCE" / "m06_tracking"
+PY = sys.executable
+PROF = HERE / "flight_profile_B.txt"
+PROFILE_B = PROF.read_text(encoding="utf-8").split() if PROF.exists() else []
+
+SAFETY = "Phone in the pilot's hand, DJI Fly in Manual Control, Esc in the laptop window = hover, FORCE_LAND.bat any time."
+CARD = "Hold the WALKING CARD: 2 beeps = new test, 1 beep = next move, 3 fast beeps = stop and stand still."
+
+# key, title, battery, pilot, user, helpers, filmed, pass line, command, questions
+STEPS = [
+    ("check", "1. Pre-flight check", "-",
+     "Phone connected by cable, DJI Fly open on the camera view, drone ON, propellers OFF.",
+     "-", "-", "nothing", "all lines OK",
+     ["preflight.py"], ["All OK? (y/n)"]),
+    ("ground", "2. Ground checks (drone on the ground, propellers OFF, gimbal guard removed)", "-",
+     "Answer the questions in the window: watch the camera angle scale, then pull the phone cable for 3 s when it says NOW.",
+     "-", "-", "nothing", "tilt goes to -16 and back; VIDEO FROZEN within about 1 s",
+     ["run_with_adb.py", "ground_checks.py"], ["Camera tilt PASS? (y/n)", "Seconds until VIDEO FROZEN (number or -)"]),
+    ("runA", "3. RUN A - the flight version as it is today", "battery 1",
+     "Stand behind the laptop, phone in hand. The drone takes off BY ITSELF after a 10 s countdown and lands by itself.",
+     "Turban on, 4 m in front of the drone, facing it. " + CARD,
+     "Stay 5 m behind the laptop, out of the picture.",
+     "automatically: video with boxes + CLEAN video + CSV", "follows >= 80 % in FOLLOW, never the wrong person",
+     ["run_with_adb.py", "session.py", "--auto", "--model", "yolo11m.pt"],
+     ["Did it run to the landing? (y/n)", "Anything odd? (short text or Enter)"]),
+    ("runB", "4. RUN B - the SAME walk with the improvements", "battery 2",
+     "Exactly as RUN A. (Camera auto-tilt is added only if the ground tilt check passed.)",
+     "Exactly as RUN A, same place, same card - so A and B can be compared.",
+     "Stay 5 m behind the laptop, out of the picture.",
+     "automatically: video + CLEAN video + CSV", "better than A, never the wrong person, no wobble",
+     ["run_with_adb.py", "session.py", "--auto", "--model", "yolo11m.pt", *PROFILE_B],
+     ["Did it run to the landing? (y/n)", "Better / same / worse than A by eye?"]),
+    ("outframe", "5. Out of the picture - does it find the user again?", "battery 3",
+     "Take off BY HAND (phone), hover at about 1.5 m facing the user 4 m away. The laptop then turns the drone only. Esc = end.",
+     "Walk slowly OUT of the picture to the LEFT, wait 5 s, come back. Then the same to the RIGHT. Then stand still.",
+     "Stay behind the laptop.",
+     "automatically: video + CLEAN video + CSV", "finds the user again (write the seconds)",
+     ["run_with_adb.py", "m06_follow.py", "--live", "--colour", "--model", "yolo11m.pt", "--search-lost"],
+     ["Found again after LEFT? seconds (or no)", "After RIGHT? seconds (or no)"]),
+    ("manual", "6. Filming steps - SPACE goes to the next step", "battery 3 (or 4)",
+     "Take off by hand. In READY (hover 1.5 m) press SPACE only after the crossings are filmed. FROM ABOVE: climb BY HAND to "
+     "3.5-4 m first, then SPACE (the camera tilts down by itself). DELAY TEST and TURN SPEED then run by themselves. Esc = end.",
+     "READY: stand 4 m in front, still. FROM ABOVE (40 s): walk slowly in a circle, then turn your back once.",
+     "READY (about 2 min): 2-3 people walk BETWEEN the drone and the user, 10 times: slowly, fast, two together, and one in "
+     "a red or similar shirt walking next to the user. FROM ABOVE: one person crosses once.",
+     "automatically: everything filmed (crossings = clips for counting ID swaps later)", "crossings filmed, delay x10 measured",
+     ["run_with_adb.py", "session.py", "--model", "yolo11m.pt"], ["How many crossings filmed? (number)", "From above done? (y/n)"]),
+    ("results", "7. Results table for today (no flying)", "-",
+     "Nothing - the laptop makes the table.", "-", "-", "nothing", "-",
+     ["m06_control_quality.py", "--today"], []),
+]
+
+
+def show(s, cmd):
+    _key, title, batt, pilot, user, helpers, filmed, pas, _cmd, _q = s
+    print("\n" + "=" * 78 + f"\n{title}    [{batt}]\n" + "=" * 78)
+    print(f"  PILOT  : {pilot}\n  USER   : {user}\n  HELPERS: {helpers}\n  FILMED : {filmed}\n  PASS   : {pas}")
+    print(f"  SAFETY : {SAFETY}\n  COMMAND: python {' '.join(cmd)}")
+
+
+def new_files(since):
+    if not EV.exists():
+        return []
+    return sorted(p.name for p in EV.glob("*") if p.is_file() and p.stat().st_mtime >= since)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--rehearse", action="store_true")
+    a = ap.parse_args()
+    note = ROOT / "2_MILESTONES" / f"M06_field_day_{time.strftime('%d.%m')}.md"
+    lines = [f"# Field day {time.strftime('%d.%m.%Y')} - written by flight_day.py, then completed with Claude",
+             f"Run B switches: `{' '.join(PROFILE_B) or '(none)'}`", "",
+             "| step | started | minutes | answers | files made |", "|---|---|---|---|---|"]
+    tilt_ok = False
+    print("\nFLIGHT DAY GUIDE - Enter = start the step, S = skip, Q = end the day.")
+    for s in STEPS:
+        key, title, cmd, qs = s[0], s[1], list(s[8]), s[9]
+        if key == "runB" and tilt_ok:
+            cmd.append("--auto-tilt")
+        show(s, cmd)
+        if a.rehearse:
+            continue
+        c = input("\n  Enter = start, S = skip, Q = end the day: ").strip().lower()
+        if c == "q":
+            break
+        if c == "s":
+            lines.append(f"| {title} | skipped | - | - | - |")
+            continue
+        t0 = time.time()
+        subprocess.run([PY, *cmd], cwd=HERE)
+        ans = []
+        for q in qs:
+            r = input(f"  {q} ").strip()
+            ans.append(f"{q.split('?')[0]}: {r or '-'}")
+            if key == "ground" and q.startswith("Camera tilt"):
+                tilt_ok = r.lower().startswith("y")
+        files = ", ".join(f"`{f}`" for f in new_files(t0)) or "-"
+        lines.append(f"| {title} | {time.strftime('%H:%M', time.localtime(t0))} | {(time.time() - t0) / 60:.1f} | "
+                     f"{'; '.join(ans) or '-'} | {files} |")
+        note.write_text("\n".join(lines) + "\n", encoding="utf-8")      # saved after every step: nothing lost if it stops
+    if not a.rehearse:
+        lines += ["", "## Next (Claude, after 'flight day done')",
+                  "A vs B table, FPS live on battery from the CSVs (R4), tracker re-runs on the CLEAN videos (R1), losses/recovery,",
+                  "crossing clips for CVAT (R3/R6), delay x10 mean +- sd, control quality vs 25.11."]
+        note.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        print(f"\nField note written: {note}\nTell Claude: 'flight day done'.")
+
+
+if __name__ == "__main__":
+    main()

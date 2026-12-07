@@ -1,3 +1,5 @@
+**Flight day (7.12): double-click `FLIGHT_DAY.bat` -> `1_CODE/flight_day.py` guides every step (runs `session.py`, `ground_checks.py`, `m06_follow.py`, `m06_control_quality.py`); user holds `4_DOCUMENTS/WALKING_CARD.pdf` (beeps, no voice). Plan: `2_MILESTONES/FLIGHT_DAY_SIMPLE_PLAN.md`. `AUTO_TESTS*.bat` = old way, not needed.**
+
 # Code map — the whole flight code on one page (Dareen, 7.12)
 
 There are ~45 files in `1_CODE`, but **a flight uses only 7 of them**. The rest are experiments from the detection milestone

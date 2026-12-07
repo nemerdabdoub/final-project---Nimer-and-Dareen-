@@ -43,6 +43,20 @@ CUES = {
 }
 
 
+def beep(n=1):
+    """BEEP instead of voice (7.12, Dareen: the voice was a bad feature). 1 beep = next move on the walking card, 2 = new test,
+    3 fast beeps = alert (someone close / video frozen / lost / landing) - the pilot reads the big text on the laptop."""
+    def run():
+        try:
+            import winsound
+            for _ in range(n):
+                winsound.Beep(1200 if n == 1 else 1800, 250 if n == 1 else 120)
+                time.sleep(0.08)
+        except Exception:
+            print("" * n, end="", flush=True)
+    threading.Thread(target=run, daemon=True).start()
+
+
 def speak(text):
     """say it out loud with the Windows voice, without blocking the program"""
     try:
@@ -116,6 +130,7 @@ def main():
     ap.add_argument("--delay", type=float, default=0.5, help="loop delay for --predict (s)")
     ap.add_argument("--yaw-rate", type=float, default=90.0, help="deg/s at full yaw stick for --predict")
     ap.add_argument("--edge-extra", type=float, default=0.0, help="extra yaw cap near the picture edge (off by default; R5)")
+    ap.add_argument("--voice", action="store_true", help="speak the moves out loud (old way); default = beep + walking card")
     ap.add_argument("--kd-fwd", type=float, default=0.0, help="PD on distance: D gain on how fast her size changes (0 = P only)")
     ap.add_argument("--auto-tilt", action="store_true", help="camera tilts in 8-deg steps to keep her in the picture (off; ground check G2 first)")
     ap.add_argument("--kd", type=float, default=0.0, help="PD: D gain on the off-centre speed (0 = P only, as flown 25.11)")
@@ -156,12 +171,17 @@ def main():
     enrol, tmpl, want_enrol, last_e = [], {"t": None}, {"on": False}, [0.0]
     cue = {"said": set(), "text": "", "last_say": ""}
 
-    def say(text):
+    def say(text, alert=False, beeps=1):
+        """next move / message: big text on the laptop + beep (voice only with --voice).
+        beeps: 1 = next move on the walking card, 2 = a new test / section starts, 0 = text only; alert = 3 fast beeps"""
         if text != cue["last_say"]:
             cue["last_say"] = text
             cue["text"] = text
-            speak(text)
-            events.append((round(time.perf_counter() - t0, 2), "SAY " + text))
+            if a.voice:
+                speak(text)
+            elif alert or beeps:
+                beep(3 if alert else beeps)
+            events.append((round(time.perf_counter() - t0, 2), ("ALERT " if alert else "SAY ") + text))
 
     def bg(fn, label):
         def run():
@@ -239,7 +259,7 @@ def main():
             was_frozen, frozen = frozen, watch.update(fr, now)
             if frozen and not was_frozen:
                 events.append((round(now - t0, 2), "VIDEO FROZEN - hover"))
-                say("Video frozen. Hovering.")
+                say("Video frozen. Hovering.", alert=True)
             t = now - t0
             H, W = fr.shape[:2]
             name, mode, secs, pilot, user = STEPS[step]
@@ -315,11 +335,11 @@ def main():
                     near_user = box is not None and (box[3] - box[1]) / H > CLOSE_USER
                     if near_other or near_user:            # SAFETY: people close -> only turning on the spot is allowed
                         fwd = side = 0.0
-                        say("Someone close. Holding position.")
+                        say("Someone close. Holding position.", alert=True)
                     if ctl.search_ended and not said_lost["on"]:
                         said_lost["on"] = True
                         events.append((round(t, 2), "SEARCH: one full turn, not found - hover"))
-                        say("Lost you. Hovering.")
+                        say("Lost you. Hovering.", alert=True)
                     if state == "FOLLOWING":
                         said_lost["on"] = False
                     if state == "FOLLOWING" or (state in ("UNSURE", "LOST") and yaw):   # LOST yaw only with --search-lost
@@ -380,14 +400,14 @@ def main():
                         cue["said"].add(k_c)
                         say(txt)
             if cue["text"]:
-                text_lines(fr, ["SAY: " + cue["text"]], 300, (0, 255, 0), 1.1)
+                text_lines(fr, ["NEXT: " + cue["text"]], 300, (0, 255, 0), 1.5)
             if auto["phase"]:                                  # ---- AUTOMATIC sequence
                 el = now - auto["t"]
                 ph = auto["phase"]
                 if ph == "countdown":
                     msg = f"AUTO: TAKE OFF IN {max(0, 10 - el):.0f} s  (Esc = cancel)"
                     if el < 1:
-                        say("Taking off in ten seconds. Stand four meters in front of the drone.")
+                        say("Taking off in ten seconds. Stand four meters in front of the drone.", beeps=2)
                     if el >= 10:
                         events.append((round(t, 2), "AUTO take off"))
                         auto_bg(lambda: drone.takeoff(log=print), "take off")
@@ -408,13 +428,13 @@ def main():
                     if el >= 2 and int(el * 2) != int((el - 0.06) * 2):
                         want_enrol["on"] = True                # one view every ~0.5 s
                     if el >= 6:
-                        say("Got you." if enrol else "Could not learn you. Using the turban only.")
+                        say("Got you." if enrol else "Could not learn you. Using the turban only.", beeps=0)
                         auto.update(phase="gap", t=now)
                 elif ph == "gap":
                     nxt = STEPS[AUTO_STEPS[auto["k"]]][0]
                     msg = f"AUTO: NEXT {nxt} in {max(0, 5 - el):.0f} s - user get ready"
                     if el < 1:
-                        say(f"Next: {nxt}. Get ready.")
+                        say(f"Next: {nxt}. Get ready.", beeps=2)
                     if el >= 5:
                         step = AUTO_STEPS[auto["k"]]
                         start_step(step)
@@ -428,7 +448,7 @@ def main():
                         else:
                             events.append((round(t, 2), "AUTO land"))
                             auto_bg(drone.land, "land")
-                            say("Landing. Stay back.")
+                            say("Landing. Stay back.", alert=True)
                             auto.update(phase="landing", t=now)
                 elif ph == "landing":
                     msg = "AUTO: landing ..." if not auto["done"] else "AUTO: done - press Esc to save"

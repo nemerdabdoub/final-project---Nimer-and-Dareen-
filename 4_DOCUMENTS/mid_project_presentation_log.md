@@ -209,6 +209,7 @@ as a second characteristic that also gives the distance to the user.
 - 7.12: frozen-picture stop (safety): lab library repeats the last frame and holds the stick on a stall -> hover after 0.6 s; offline 17/17 freezes caught, 0 false stops, found a real 89 s signal loss in our footage; centring quality measured from flight logs (centred ~30 %, TURN test turn-speed limited).
 - 7.12: integration matrix (every part x every program); found the flight program did not save clean video -> fixed; all improvements run together in the simulator; combo test planned.
 - 7.12: one flight-day menu (FLIGHT_DAY.bat): baseline run A vs improved run B, ground checks, out-of-frame search test; distance PD and camera step auto-tilt coded (off by default).
+- 7.12: field day made one guided program (cards per step, auto field note) + beeps and a printed walking card instead of the laptop voice (lesson from the confusing 25.11 day).
 
 ## 7. Teamwork and tools
 - Shared GitHub repo; a GitHub action @mentions the partner on every push; `UPDATES.md` log; a live "Project updates"
