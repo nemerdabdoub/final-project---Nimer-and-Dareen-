@@ -177,6 +177,9 @@ def main():
                     "confirms the height (SPACE = +0.5 s higher, wait 5 s = start), never over --climb-max (8.12)")
     ap.add_argument("--climb-stick", type=float, default=CLIMB_STICK, help="up stick for the climb by itself (8.12: 0.3 measured "
                     "very slow, ~1.3 m after 4.5 s in the room)")
+    ap.add_argument("--climb-target", type=float, default=190, help="first climb stops when the wall stickers say this many cm (8.12)")
+    ap.add_argument("--climb-stop-cm", type=float, default=230, help="SAFETY: never climb further when the stickers say this (8.12)")
+    ap.add_argument("--descend-s", type=float, default=4.0, help="overhead landing: seconds of slow descent before pressing Land (8.12)")
     ap.add_argument("--climb-first", type=float, default=1.5, help="--climb-confirm: seconds of the first climb burst")
     ap.add_argument("--climb-rate", type=float, default=0.2, help="ESTIMATED climb speed m/s at up stick 0.3 (only for "
                     "the height shown on the laptop; not measured yet - today's log measures it)")
@@ -537,6 +540,12 @@ def main():
                     c = auto.setdefault("cl", {"used": 0.0, "burst": min(a.climb_first, a.climb_max), "t0": now, "win": None})
                     if c["win"] is None:                       # climbing a burst
                         run_s = now - c["t0"]
+                        sth, up_dir = c.get("st_h"), c.get("dir", 1) > 0
+                        reached = up_dir and sth is not None and (sth >= a.climb_stop_cm or
+                                                                  (not c.get("asked") and sth >= a.climb_target))
+                        if reached and run_s < c["burst"]:      # 8.12: stickers say target reached -> stop this burst early
+                            c["burst"] = run_s
+                            events.append((round(t, 2), f"CLIMB stopped by the stickers at ~{sth:.0f} cm"))
                         if run_s < c["burst"]:
                             drone.send_speeds(up=a.climb_stick * c.get("dir", 1))   # dir -1 = D key: a little lower
                         else:
@@ -544,6 +553,7 @@ def main():
                             c["used"] = max(0.0, c["used"] + c["burst"] * c.get("dir", 1))
                             events.append((round(t, 2), f"CLIMB burst {'DOWN ' if c.get('dir', 1) < 0 else ''}{c['burst']:.1f} s (net up {c['used']:.1f} s)"))
                             c["win"], key_space["hit"], key_space["down"], key_space["ok"] = now, False, False, False
+                            c["asked"] = True
                             say("Height? Space higher, D lower, K okay.", beeps=1)
                         used = c["used"] + min(run_s, c["burst"])
                     else:                                      # confirmation window
@@ -631,20 +641,40 @@ def main():
                             events.append((round(t, 2), "LANDING WARNING 10 s"))
                             auto.update(phase="prelanding", t=now)
                 elif ph == "prelanding":                   # 8.12: the user knows WHEN it lands (and gets out from under it)
-                    under = a.above_tilt <= -80 and len(boxes) > 0   # 8.12: camera looks down -> it SEES if someone is under it
+                    under = a.above_tilt <= -80 and any(b[0] < W / 2 < b[2] and b[1] < H / 2 < b[3] for b in boxes)
+                    # 8.12: camera looks down -> the picture CENTRE is the spot right below the drone; only that must be clear
                     msg = (f"LANDING IN {max(0, 10 - el):.0f} s - MOVE OUT FROM UNDER THE DRONE" if el < 10 else
                            "SOMEONE IS STILL UNDER THE DRONE - MOVE OUT (it waits)")
                     drone.stop()
                     if el >= 10 and under and now - auto.get("under_said", 0) > 6:
                         auto["under_said"] = now
                         say("Someone is still under the drone. Move out.", alert=True)
-                    if el >= 10 and not under:
+                    if el >= 10 and not under and a.above_tilt <= -80 and not auto.get("descended"):
+                        events.append((round(t, 2), "DESCEND before landing (spot below clear)"))
+                        say("Coming down.", beeps=0)
+                        auto.update(phase="descend", t=now)
+                    elif el >= 10 and not under:
                         events.append((round(t, 2), "AUTO land"))
                         auto_bg(drone.land, "land")
                         say("Landing now. Stay back.", alert=True)
                         auto.update(phase="landing", t=now)
+                elif ph == "descend":                      # 8.12: come down slowly (~4 s) while the spot below stays clear, then Land
+                    msg = "COMING DOWN - stay out from under it"
+                    if any(b[0] < W / 2 < b[2] and b[1] < H / 2 < b[3] for b in boxes):
+                        drone.stop()
+                        events.append((round(t, 2), "DESCEND paused: someone under the drone"))
+                        auto.update(phase="prelanding", t=now - 10)
+                    elif el < a.descend_s:
+                        drone.send_speeds(up=-0.4)
+                    else:
+                        drone.stop()
+                        auto["descended"] = True
+                        auto.update(phase="prelanding", t=now - 10)
                 elif ph == "landing":
                     msg = "AUTO: landing ..." if not auto["done"] else "AUTO: done - press Esc to save"
+                    if auto["done"] and not auto.get("land_logged"):
+                        auto["land_logged"] = True
+                        events.append((round(t, 2), "LAND result: " + busy["txt"]))
                 text_lines(fr, [msg], H // 2, (0, 255, 0), 1.0)
             if a.simple:                                       # ONE big line: what to do right now
                 show = disp

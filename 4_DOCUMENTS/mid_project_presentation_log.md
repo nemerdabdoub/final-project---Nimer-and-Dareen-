@@ -143,6 +143,8 @@ as a second characteristic that also gives the distance to the user.
 
 - 7.12: indoor follow 29 → 44 → 73 % in the twin (re-lock rules, then turban colour measured under lamps: hue 8-11 → flight range + hue 0-8, S≥190); outdoor unchanged, 0 strangers locked (`M06_follow_fix_relock_07.12.md`).
 
+- 8.12 Closed-loop climb from vision: DJI Fly gives no altitude, so two wall stickers (150/190 cm) measure height; climb stops by itself at 190 cm (flight 2 reading 201 cm matched by eye). Landing waits only for the spot below to be clear, then slow descent + Land.
+
 ## 4. Method and decisions (the "why")
 - 22.11 M05 data: 4 clips from 20.11 (3 with the actor in a purple-red turban, 1 without, for false alarms), about
   1 frame/s, 152 frames, classes `user` and `person`, brightness 1.0 and 0.35 (low-light stand-in).
