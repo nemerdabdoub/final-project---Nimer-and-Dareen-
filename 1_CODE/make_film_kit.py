@@ -210,8 +210,9 @@ def main():
     bullets(["Corridor / common room / lobby with 8 x 5 m free floor - not a dorm room.",
              "REHEARSAL_SOLO.bat = missions 3 only (STAND + STEP), no sideways slide (--no-slide, safer alone).",
              "Goal: beeps heard? marks right? hover still? - not the video for Gabi.",
-             "DORM ROOM version: REHEARSAL_ROOM.bat = STAND TEST only (1 min hover), take-off height ~1.2 m (NOT 2 m: "
-             "ceiling suction), walker 2-2.5 m away, >= 1 m from walls, light on, rug/textured floor, phone in hand."])
+             "DORM ROOM version (Gabi OK'd it): REHEARSAL_ROOM.bat = STAND 1 min + STEP test with HALF steps (~35 cm), "
+             "no slide, take-off height ~1.2 m (NOT 2 m: ceiling suction), walker 2-2.5 m away, >= 1 m from walls, "
+             "light on, rug/textured floor, phone in hand."])
     out = DOCS / "FLIGHT_DAY_MISSION_BOOK.docx"
     d.save(out)
     print("saved", out)
