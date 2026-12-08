@@ -1,5 +1,5 @@
 @echo off
-set "ROOT=%~dp0"
+set "ROOT=%~dp0..\..\"
 cd /d "%ROOT%1_CODE"
 echo ===== Python =====
 python --version

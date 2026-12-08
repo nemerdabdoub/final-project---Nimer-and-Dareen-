@@ -6,7 +6,7 @@ rem    (max 3 s of climbing in total, then it stops by itself)  4) camera tilts 
 rem 6) STEP test: stand up, HALF steps (~35 cm) on the beeps  7) lands by itself, numbers printed.
 rem The height on the laptop is an ESTIMATE (no height reading exists) - trust the tape on the wall.
 rem Battery > 40 %%, >= 1 m from walls. Esc = hover, FORCE_LAND.bat any time.
-cd /d "%~dp01_CODE"
+cd /d "%~dp0..\..\1_CODE"
 set DRONE_SIM=
 "C:\Users\LOREN\venvs\gpu\Scripts\python.exe" run_with_adb.py session.py --auto --model yolo11m.pt --only "STAND ABOVE,STEP ABOVE" --no-slide --climb-max 3 --climb-confirm --voice --simple
 "C:\Users\LOREN\venvs\gpu\Scripts\python.exe" m06_ladder.py

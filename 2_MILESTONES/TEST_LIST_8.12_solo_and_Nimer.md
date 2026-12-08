@@ -18,8 +18,8 @@ A full charge takes about 1 h.
 
 | # | Test (double-click) | Repeats | Pass when | Stop if |
 |---|---|---|---|---|
-| S1 | `REHEARSAL_OVERHEAD_ROOM.bat` (hover above you 1 min) | **3** | climb stops 180-200 cm by itself; you are the green box (FOLLOWING) >= 80 % while under it; lands by itself | it climbs past 230 cm or touches anything -> Esc, land by hand |
-| S2 | `REHEARSAL_OVERHEAD_SLIDE_ROOM.bat` (slide chair right / back / left / back) | **3** (start only if S1 passed at least 2 of 3) | drone moves over you after every slide, **never the wrong way**, settles within ~10 s | first slide goes the wrong way -> Esc at once, tell Claude |
+| S1 | `ROOM_TESTS.bat` -> 1 (hover above you 1 min) | **3** | climb stops 180-200 cm by itself; you are the green box (FOLLOWING) >= 80 % while under it; lands by itself | it climbs past 230 cm or touches anything -> Esc, land by hand |
+| S2 | `ROOM_TESTS.bat` -> 2 (slide chair right / back / left / back) | **3** (start only if S1 passed at least 2 of 3) | drone moves over you after every slide, **never the wrong way**, settles within ~10 s | first slide goes the wrong way -> Esc at once, tell Claude |
 
 **After each run, write 3 things** (in chat to Claude is fine):
 1. Height the screen showed when you pressed K.
@@ -35,8 +35,8 @@ Everything else (battery, video, FOLLOWING %, sticks) saves by itself.
 | # | Test | Repeats | Pass when | Why |
 |---|---|---|---|---|
 | N1 | Side video: Nimer films one S1 and one S2 from the side (phone on the desk at drone height, whole drone + you in view). Say the session time aloud at the start. | 1 each (use a normal repeat) | the video shows the drone staying above you | Gabi asked for side-camera video |
-| N2 | WRONG PERSON from above: you under the drone, Nimer sitting next to you inside the picture (red or purple top if he has one). Use `REHEARSAL_OVERHEAD_ROOM.bat`. | **2** | green box **never** on Nimer (0 frames) | the whole-box turban search could mistake a red shirt for the turban; this test checks it |
-| N3 | Level ladder in the room: `REHEARSAL_ROOM.bat` (stand 60 s + half steps). Nimer films from the side. | **2** | drone holds still while you stand; follows each half step the right way | Gabi's ladder step 1-2 |
+| N2 | WRONG PERSON from above: you under the drone, Nimer sitting next to you inside the picture (red or purple top if he has one). Use `ROOM_TESTS.bat` -> 1. | **2** | green box **never** on Nimer (0 frames) | the whole-box turban search could mistake a red shirt for the turban; this test checks it |
+| N3 | Level ladder in the room: `ROOM_TESTS.bat` -> 3 (stand 60 s + half steps). Nimer films from the side. | **2** | drone holds still while you stand; follows each half step the right way | Gabi's ladder step 1-2 |
 
 Note for N2: from above, Nimer looks big, so the "someone close" safety holds the drone still. That's expected.
 N2 tests **who** it picks, not movement.

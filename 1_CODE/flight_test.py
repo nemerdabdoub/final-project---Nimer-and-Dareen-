@@ -164,7 +164,7 @@ def dry_run():
         except KeyboardInterrupt:
             d.stop()
             note("STOPPED with Ctrl+C")
-        note("DRY RUN END - compare each touch with the numbers above (screenshot: SCREENSHOT.bat dry_pointer)")
+        note("DRY RUN END - compare each touch with the numbers above (screenshot: launchers/tools/SCREENSHOT.bat dry_pointer)")
 
 
 def main(mode, args=()):

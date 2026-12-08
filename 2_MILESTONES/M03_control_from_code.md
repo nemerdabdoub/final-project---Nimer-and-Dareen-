@@ -42,7 +42,7 @@
 ### Step 0 - dry run (no drone, no space needed)
 Drone OFF. Phone: Developer options > Show taps + Pointer location; open a blank page (Chrome: about:blank).
 OPEN_TERMINAL_HERE.bat, then:   python flight_test.py dry
-Compare each touch with the coordinates the script prints (within a few pixels). Take a screenshot: SCREENSHOT.bat dry_pointer
+Compare each touch with the coordinates the script prints (within a few pixels). Take a screenshot: launchers/tools/SCREENSHOT.bat dry_pointer
 This checks the code against settings.txt. It does not prove the drone obeys.
 
 ### Step A - hover from code (needs a big open space: about 2.5 x 2.5 m clear)
