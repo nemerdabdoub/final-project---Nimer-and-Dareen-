@@ -35,5 +35,5 @@ Filled in during the day by Claude from the session logs (`3_EVIDENCE/m06_tracki
 2. **ABOVE STEPS** (menu 4): single steps, the drone follows from above. First step the wrong way -> Esc. x2-3.
 3. **LEVEL STAND, turning only** (menu 2, `--no-slide`): does the left-right swinging stop? Compare with run 1 (64 % busy).
 4. Planned **turban-off** test (cue, 3 repeats, strangers nearby) - after 1-3.
-5. Copy the S24 side videos to `3_EVIDENCE/2026-12-08/side_camera/`.
+5. **No side-camera video was taken on 8.12** (Gabi asked for it) -> tomorrow: S24 recording before EVERY take-off (make it the first line of each test).
 Before every take-off: DJI Fly in **Manual Control**; one clear sentence to the walker (stand still / follow).
