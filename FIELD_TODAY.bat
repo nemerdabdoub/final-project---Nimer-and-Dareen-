@@ -10,7 +10,7 @@ echo  Every flight: phone in Nimer's hand (DJI Fly, Manual Control), battery 60 
 echo  side camera filming, Esc = hover, FORCE_LAND.bat = land now.
 echo.
 echo  1  CHECK          - pre-flight + camera tilt check, automatic (no questions)
-echo  2  LEVEL LADDER   - stand 1 min, then steps: 3 away, 3 right, 3 left   (x2)
+echo  2  LEVEL LADDER   - TURNING ONLY (no slide): stand 1 min, then steps  (x2)
 echo  3  ABOVE: STAND   - you STAND under the drone 1 min, camera down       (x3)
 echo  4  ABOVE: STEPS   - you step, the drone moves over you                 (x2-3)
 echo  5  OUT OF PICTURE - walk out left/right, does it find you again?       (x2)
@@ -20,7 +20,7 @@ echo ==================================================================
 set "C="
 set /p C=Type a number and press Enter: 
 if "%C%"=="1" ("%PY%" run_with_adb.py log_run.py preflight.py & "%PY%" run_with_adb.py log_run.py auto_ground_check.py)
-if "%C%"=="2" "%PY%" run_with_adb.py session.py --auto --model yolo11m.pt --only "STAND TEST,STEP TEST" --voice --simple
+if "%C%"=="2" "%PY%" run_with_adb.py session.py --auto --model yolo11m.pt --only "STAND TEST,STEP TEST" --no-slide --voice --simple
 if "%C%"=="3" "%PY%" run_with_adb.py session.py --auto --model yolo11m.pt --only "STAND ABOVE" --stand --climb-confirm --climb-stick 0.5 --climb-first 6.0 --climb-target 300 --climb-stop-cm 340 --climb-max 14 --above-tilt -90 --hover-only --voice --simple
 if "%C%"=="4" "%PY%" run_with_adb.py session.py --auto --model yolo11m.pt --only "STEP ABOVE" --stand --climb-confirm --climb-stick 0.5 --climb-first 6.0 --climb-target 300 --climb-stop-cm 340 --climb-max 14 --above-tilt -90 --overhead --voice --simple
 if "%C%"=="5" "%PY%" run_with_adb.py m06_follow.py --live --colour --model yolo11m.pt --search-lost
