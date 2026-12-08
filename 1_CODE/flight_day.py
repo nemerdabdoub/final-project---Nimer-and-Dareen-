@@ -39,7 +39,7 @@ STEPS = [
      "and SLIDES sideways with the user, not only turning), landing.",
      "Turban on, 4 m in front of the drone, facing it. STAND: do not move 1 min. STEP: on each beep ONE step "
      "(away x3, right x3, left x3), then stand still. " + CARD,
-     "SIDE CAMERA: one helper films the WHOLE test with a phone from the side, 5 m away, drone + user both in the picture "
+     "SIDE CAMERA: one helper films the WHOLE test with a phone from the side (tripod at mark C, 2.5 m off the line), drone + user both in the picture "
      "(phone on a tripod / chair if nobody is free). Start filming before the countdown ends.",
      "automatically: drone video + CLEAN video + CSV; side video by the helper's phone",
      "hover still (sticks busy <= 10 %, drift <= 5 %); every step settles <= 3 s, overshoot <= 15 %",
