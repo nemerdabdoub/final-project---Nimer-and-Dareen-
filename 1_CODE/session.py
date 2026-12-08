@@ -177,6 +177,10 @@ def main():
     ap.add_argument("--climb-first", type=float, default=1.5, help="--climb-confirm: seconds of the first climb burst")
     ap.add_argument("--climb-rate", type=float, default=0.2, help="ESTIMATED climb speed m/s at up stick 0.3 (only for "
                     "the height shown on the laptop; not measured yet - today's log measures it)")
+    ap.add_argument("--above-tilt", type=float, default=ABOVE_TILT, help="camera tilt for the from-above steps (deg); "
+                    "-90 = straight down = OVERHEAD (8.12)")
+    ap.add_argument("--hover-only", action="store_true", help="ladder: send NO sticks, the drone holds its own position "
+                    "(overhead stand test: the user sits under it; detection + scores still logged) (8.12)")
     ap.add_argument("--no-slide", action="store_true", help="Gabi's ladder: forward/back + turning only, no sideways slide "
                     "(solo rehearsal in a small space; 7.12)")
     ap.add_argument("--only", default="", help='auto steps to run, e.g. "FOLLOW TEST,ORBIT TEST" (default: TURN, FOLLOW, SIDE, ORBIT)')
@@ -249,7 +253,7 @@ def main():
         if mode == "ABOVE" and real and not cam["down"]:
             import gimbal
             cam["down"] = True
-            bg(lambda: (gimbal.tilt_to(ABOVE_TILT), f"camera at {ABOVE_TILT} deg")[1], "tilt")
+            bg(lambda: (gimbal.tilt_to(a.above_tilt), f"camera at {a.above_tilt} deg")[1], "tilt")
         if mode == "DELAY":
             pulses = [(now + 2 + 3 * i, 0.3 if i % 2 == 0 else -0.3, 0.6, f"delay {i + 1}") for i in range(10)]
         if mode == "SPEED":
@@ -398,7 +402,9 @@ def main():
                         say("Lost you. Hovering.", alert=True)
                     if state == "FOLLOWING":
                         said_lost["on"] = False
-                    if state == "FOLLOWING" or (state in ("UNSURE", "LOST") and yaw):   # LOST yaw only with --search-lost
+                    if a.hover_only:                       # OVERHEAD (8.12): the drone only holds its own position, no sticks
+                        drone.stop()
+                    elif state == "FOLLOWING" or (state in ("UNSURE", "LOST") and yaw):   # LOST yaw only with --search-lost
                         drone.send_speeds(forward=fwd if state == "FOLLOWING" else 0.0,
                                           right=side if state == "FOLLOWING" else 0.0, yaw_cw=yaw)
                     else:
@@ -539,7 +545,7 @@ def main():
                             def _tilt_down2():
                                 import gimbal
                                 try:
-                                    gimbal.tilt_to(ABOVE_TILT)
+                                    gimbal.tilt_to(a.above_tilt)
                                 finally:
                                     cam["busy"] = False
                             threading.Thread(target=_tilt_down2, daemon=True).start()
@@ -562,16 +568,16 @@ def main():
                             def _tilt_down():
                                 import gimbal
                                 try:
-                                    gimbal.tilt_to(ABOVE_TILT)
+                                    gimbal.tilt_to(a.above_tilt)
                                 finally:
                                     cam["busy"] = False
                             threading.Thread(target=_tilt_down, daemon=True).start()
                             say("Camera tilting down. Hands off the phone.", beeps=0)
                         auto.update(phase="tilting", t=now)
-                elif ph == "tilting":                      # ~10 s: gimbal to the bottom stop, then up to ABOVE_TILT
-                    msg = f"camera tilting down to {ABOVE_TILT} deg ... hands off the phone"
+                elif ph == "tilting":                      # ~10 s: gimbal to the bottom stop, then up to a.above_tilt
+                    msg = f"camera tilting down to {a.above_tilt} deg ... hands off the phone"
                     if not cam["busy"]:
-                        events.append((round(t, 2), f"CAMERA at {ABOVE_TILT} deg"))
+                        events.append((round(t, 2), f"CAMERA at {a.above_tilt} deg"))
                         start_step(step)
                         auto.update(phase="run", t=now)
                 elif ph == "run":
