@@ -8,6 +8,6 @@ rem The height on the laptop is an ESTIMATE (no height reading exists) - trust t
 rem Battery > 40 %%, >= 1 m from walls. Esc = hover, FORCE_LAND.bat any time.
 cd /d "%~dp01_CODE"
 set DRONE_SIM=
-"C:\Users\LOREN\venvs\gpu\Scripts\python.exe" run_with_adb.py session.py --auto --model yolo11m.pt --only "STAND ABOVE,STEP ABOVE" --no-slide --climb-max 3 --climb-confirm
+"C:\Users\LOREN\venvs\gpu\Scripts\python.exe" run_with_adb.py session.py --auto --model yolo11m.pt --only "STAND ABOVE,STEP ABOVE" --no-slide --climb-max 3 --climb-confirm --voice
 "C:\Users\LOREN\venvs\gpu\Scripts\python.exe" m06_ladder.py
 pause
