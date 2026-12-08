@@ -192,6 +192,7 @@ def main():
                     "-90 = straight down = OVERHEAD (8.12)")
     ap.add_argument("--overhead", action="store_true", help="from-above steps with the camera straight down: follow by flying "
                     "forward/back + sideways to keep the user in the middle (no turning) (8.12)")
+    ap.add_argument("--stand", action="store_true", help="overhead in a HIGH hall: the user STANDS (texts say stand / step under, not chair) (8.12)")
     ap.add_argument("--simple", action="store_true", help="clean screen: only ONE big line = what to do now (saved video unchanged) (8.12)")
     ap.add_argument("--hover-only", action="store_true", help="ladder: send NO sticks, the drone holds its own position "
                     "(overhead stand test: the user sits under it; detection + scores still logged) (8.12)")
@@ -200,6 +201,11 @@ def main():
     ap.add_argument("--only", default="", help='auto steps to run, e.g. "FOLLOW TEST,ORBIT TEST" (default: TURN, FOLLOW, SIDE, ORBIT)')
     ap.add_argument("--fast", type=float, default=1.0, help="simulator test only: multiply step times (0.2 = 5x shorter)")
     a = ap.parse_args()
+    OVH_ROOM = a.hover_only or a.overhead                     # 8.12: drone goes over the user (camera down)
+    T_NEXT = "stand 1.5 m NEXT to the drone" if a.stand else "sit on the chair NEXT to the drone"
+    T_UNDER = ("STEP UNDER THE DRONE NOW, then stand still" if a.stand else "SLIDE YOUR CHAIR UNDER THE DRONE NOW, then sit still")
+    T_UNDER_SAY = ("Camera going down. Step under the drone now, then stand still." if a.stand else
+                   "Camera going down. Slide your chair under the drone now, then sit still.")
     import lap  # noqa: F401
     m05.HEAD_PART = F.HEAD_DEFAULT
     m05.TURBAN_HSV = m05.TURBAN_HSV_FLIGHT                    # 7.12: indoor turban colour too
@@ -499,10 +505,10 @@ def main():
                 el = now - auto["t"]
                 ph = auto["phase"]
                 if ph == "countdown":
-                    msg = (f"TAKE OFF IN {max(0, 10 - el):.0f} s - sit on the chair NEXT to the drone" if a.hover_only
+                    msg = (f"TAKE OFF IN {max(0, 10 - el):.0f} s - {T_NEXT}" if OVH_ROOM
                            else f"AUTO: TAKE OFF IN {max(0, 10 - el):.0f} s  (Esc = cancel)")
                     if el < 1:
-                        say("Taking off in ten seconds. Sit next to the drone." if a.hover_only else
+                        say(("Taking off in ten seconds. Stand next to the drone." if a.stand else "Taking off in ten seconds. Sit next to the drone.") if OVH_ROOM else
                             "Taking off in ten seconds. Stand four meters in front of the drone.", beeps=2)
                     if el >= 10:
                         events.append((round(t, 2), "AUTO take off"))
@@ -601,7 +607,7 @@ def main():
                                 finally:
                                     cam["busy"] = False
                             threading.Thread(target=_tilt_down2, daemon=True).start()
-                            say("Camera going down. Slide your chair under the drone now, then sit still." if a.above_tilt <= -80
+                            say(T_UNDER_SAY if a.above_tilt <= -80
                                 else "Camera tilting down. Hands off the phone.", beeps=0)
                         auto.update(phase="tilting", t=now)
                 elif ph == "handclimb":                    # nothing is sent: the pilot flies up with the phone
@@ -625,11 +631,11 @@ def main():
                                 finally:
                                     cam["busy"] = False
                             threading.Thread(target=_tilt_down, daemon=True).start()
-                            say("Camera going down. Slide your chair under the drone now, then sit still." if a.above_tilt <= -80
+                            say(T_UNDER_SAY if a.above_tilt <= -80
                                 else "Camera tilting down. Hands off the phone.", beeps=0)
                         auto.update(phase="tilting", t=now)
                 elif ph == "tilting":                      # ~10 s: gimbal to the bottom stop, then up to a.above_tilt
-                    msg = ("SLIDE YOUR CHAIR UNDER THE DRONE NOW, then sit still" if a.above_tilt <= -80
+                    msg = (T_UNDER if a.above_tilt <= -80
                            else f"camera tilting down to {a.above_tilt} deg ... hands off the phone")
                     if not cam["busy"]:
                         events.append((round(t, 2), f"CAMERA at {a.above_tilt} deg"))
