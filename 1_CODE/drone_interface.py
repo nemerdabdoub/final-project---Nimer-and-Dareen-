@@ -256,21 +256,21 @@ class Drone:
         popup_text, taps = "no pop-up seen", 0
         saw_stop = saw_ground = False
         unreadable = False
-        t_end = time.time() + 8.0
+        t_end = time.time() + 14.0   # 8.12: shiny hall floor -> DJI asks 'safe to land?' again and again
         while time.time() < t_end:
             time.sleep(0.15)
             frame = self.screen()
             if not self._screen_ok(frame):
                 unreadable = True
                 break
-            if taps < 2 and self.popup_visible(frame):
+            if taps < 4 and self.popup_visible(frame):
                 ok = (s.get("LAND_OK_X"), s.get("LAND_OK_Y"))
                 if ok[0] is None or ok[1] is None:
                     popup_text = "pop-up seen, but LAND_OK_X / LAND_OK_Y are missing in settings.txt - tap OK by hand"
                     break
                 self._hold(int(ok[0]), int(ok[1]), 0.2)
                 taps += 1
-                popup_text = "pop-up seen, tapped OK" + (" (twice)" if taps == 2 else "")
+                popup_text = f"pop-up seen, tapped OK x{taps}"
                 continue
             if self.stop_screen_visible(frame):
                 saw_stop = True
