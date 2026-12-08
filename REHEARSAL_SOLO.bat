@@ -1,6 +1,6 @@
 @echo off
 rem SOLO REHEARSAL (7.12): STAND TEST + STEP TEST only, turning + forward/back, NO sideways slide.
-rem Where: corridor / common room / lobby, about 8 x 5 m free floor (NOT a dorm room). Floor marks: 4_DOCUMENTS\FILM_KIT.pdf page 2.
+rem Where: corridor / common room / lobby, about 8 x 5 m free floor (NOT a dorm room). Floor marks: 4_DOCUMENTS\FLIGHT_DAY_MISSION_BOOK.pdf (floor page).
 rem Safety: phone in hand, DJI Fly Manual Control, battery > 40 %%, Esc = hover, FORCE_LAND.bat any time.
 cd /d "%~dp01_CODE"
 set DRONE_SIM=
