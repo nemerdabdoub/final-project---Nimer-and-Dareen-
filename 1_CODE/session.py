@@ -659,4 +659,12 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except BaseException:                                   # 8.12: keep the error for Claude even if the window closes
+        import traceback
+        err = traceback.format_exc()
+        (Path(__file__).resolve().parent.parent / "3_EVIDENCE" / "m06_tracking" / "last_error.txt").write_text(
+            time.strftime("%Y-%m-%d %H:%M:%S ") + " ".join(sys.argv[1:]) + "\n" + err, encoding="utf-8")
+        print(err)
+        raise
