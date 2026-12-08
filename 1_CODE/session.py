@@ -184,6 +184,7 @@ def main():
                     "-90 = straight down = OVERHEAD (8.12)")
     ap.add_argument("--overhead", action="store_true", help="from-above steps with the camera straight down: follow by flying "
                     "forward/back + sideways to keep the user in the middle (no turning) (8.12)")
+    ap.add_argument("--simple", action="store_true", help="clean screen: only ONE big line = what to do now (saved video unchanged) (8.12)")
     ap.add_argument("--hover-only", action="store_true", help="ladder: send NO sticks, the drone holds its own position "
                     "(overhead stand test: the user sits under it; detection + scores still logged) (8.12)")
     ap.add_argument("--no-slide", action="store_true", help="Gabi's ladder: forward/back + turning only, no sideways slide "
@@ -460,6 +461,7 @@ def main():
                          *(box or ["", "", "", ""]), round(yaw, 3), round(fwd, 3), round(side, 3), round(fps, 1), drone_batt,
                          round(tsc[k_box], 2) if k_box is not None else "", round(scores[k_box], 2) if k_box is not None else ""])
             # ---- picture: boxes + guidance
+            disp = fr.copy() if a.simple else None              # 8.12: clean screen for the user (the saved video keeps all)
             F.draw(fr, boxes, ids, box, "LOW_BATTERY" if low_batt else ("VIDEO_FROZEN" if frozen else state), fol.user_id, yaw, fwd, fps,
                    f"SESSION {step + 1}/{len(STEPS)}: {name}  {'RUNNING' if running else 'press SPACE to start'}"
                    + (f"  {max(0, secs - (now - step_t0)):.0f}s left" if running and secs else ""), scores)
@@ -489,9 +491,11 @@ def main():
                 el = now - auto["t"]
                 ph = auto["phase"]
                 if ph == "countdown":
-                    msg = f"AUTO: TAKE OFF IN {max(0, 10 - el):.0f} s  (Esc = cancel)"
+                    msg = (f"TAKE OFF IN {max(0, 10 - el):.0f} s - sit on the chair NEXT to the drone" if a.hover_only
+                           else f"AUTO: TAKE OFF IN {max(0, 10 - el):.0f} s  (Esc = cancel)")
                     if el < 1:
-                        say("Taking off in ten seconds. Stand four meters in front of the drone.", beeps=2)
+                        say("Taking off in ten seconds. Sit next to the drone." if a.hover_only else
+                            "Taking off in ten seconds. Stand four meters in front of the drone.", beeps=2)
                     if el >= 10:
                         events.append((round(t, 2), "AUTO take off"))
                         auto_bg(lambda: drone.takeoff(log=print), "take off")
@@ -505,10 +509,11 @@ def main():
                     drone.send_speeds(up=0.3)
                     if el >= 1.5:
                         drone.stop()
-                        say("Stand alone in front of the drone, face it, stay still.")
+                        say("Stay still." if a.hover_only else "Stand alone in front of the drone, face it, stay still.")
                         auto.update(phase="enrol", t=now)
                 elif ph == "enrol":
-                    msg = f"AUTO: learning the user's clothes ... {max(0, 6 - el):.0f} s (user alone, facing the drone)"
+                    msg = ("Stay still. Climb starts in a moment." if a.hover_only else
+                           f"AUTO: learning the user's clothes ... {max(0, 6 - el):.0f} s (user alone, facing the drone)")
                     if el >= 2 and int(el * 2) != int((el - 0.06) * 2):
                         want_enrol["on"] = True                # one view every ~0.5 s
                     if el >= 6:
@@ -533,23 +538,27 @@ def main():
                     if c["win"] is None:                       # climbing a burst
                         run_s = now - c["t0"]
                         if run_s < c["burst"]:
-                            drone.send_speeds(up=a.climb_stick)
+                            drone.send_speeds(up=a.climb_stick * c.get("dir", 1))   # dir -1 = D key: a little lower
                         else:
                             drone.stop()
-                            c["used"] += c["burst"]
-                            events.append((round(t, 2), f"CLIMB burst {c['burst']:.1f} s (total {c['used']:.1f} s)"))
-                            c["win"], key_space["hit"] = now, False
-                            say("Height OK? Space equals higher.", beeps=1)
+                            c["used"] = max(0.0, c["used"] + c["burst"] * c.get("dir", 1))
+                            events.append((round(t, 2), f"CLIMB burst {'DOWN ' if c.get('dir', 1) < 0 else ''}{c['burst']:.1f} s (net up {c['used']:.1f} s)"))
+                            c["win"], key_space["hit"], key_space["down"], key_space["ok"] = now, False, False, False
+                            say("Height? Space higher, D lower, K okay.", beeps=1)
                         used = c["used"] + min(run_s, c["burst"])
                     else:                                      # confirmation window
                         used = c["used"]
                         left = 5 - (now - c["win"])
                         more = key_space["hit"] or (a.auto_advance and c["used"] < 1.0)
-                        if more and c["used"] + 0.1 < a.climb_max:
+                        if key_space.get("down"):                  # 8.12: D = a little lower (too high)
+                            key_space["down"] = key_space["hit"] = False
+                            c.update(burst=0.4, t0=now, win=None, dir=-1)
+                        elif more and c["used"] + 0.1 < a.climb_max:
                             key_space["hit"] = False
-                            c.update(burst=min(0.5, a.climb_max - c["used"]), t0=now, win=None)
-                        elif left <= 0 or more:
-                            c["done"] = True                   # height confirmed (or the cap is reached)
+                            c.update(burst=min(0.5, a.climb_max - c["used"]), t0=now, win=None, dir=1)
+                        elif key_space.get("ok") or more or (a.auto_advance and left <= 0):
+                            key_space["ok"] = False
+                            c["done"] = True                   # 8.12: K = height confirmed (or the cap is reached); no timeout
                     h_est = 1.5 + a.climb_rate * used
                     auto["h_est"] = h_est
                     if now - c.get("st_t", 0) > 0.4:           # 8.12: height from the 150/190 cm wall stickers (camera level)
@@ -558,9 +567,9 @@ def main():
                         c["st_h"] = sticker_height.height_cm(fr)[0]
                     if c.get("st_h") is not None:
                         c["st_last"] = c["st_h"]
-                    msg = ((f"STICKERS SAY ~{c['st_h']:.0f} cm (check by eye)" if c.get("st_h") is not None
-                            else "HEIGHT: LOOK AT THE STICKER (stickers not in view)") + f" | climb used {used:.1f}/{a.climb_max:.1f} s"
-                           + ("" if c["win"] is None else f" | OK? SPACE = higher (+0.5 s), wait {max(0, 5 - (now - c['win'])):.0f} s = start"))
+                    hs = f"(stickers: ~{c['st_h']:.0f} cm)" if c.get("st_h") is not None else ""
+                    msg = (f"CLIMBING... {hs}" if c["win"] is None else
+                           f"BELOW 190 sticker: SPACE.  ABOVE it: D.  LEVEL with it: press K  {hs}")
                     if c.get("done"):
                         drone.stop()
                         key_space["hit"] = False
@@ -577,7 +586,8 @@ def main():
                                 finally:
                                     cam["busy"] = False
                             threading.Thread(target=_tilt_down2, daemon=True).start()
-                            say("Camera tilting down. Hands off the phone.", beeps=0)
+                            say("Camera going down. Slide your chair under the drone now, then sit still." if a.above_tilt <= -80
+                                else "Camera tilting down. Hands off the phone.", beeps=0)
                         auto.update(phase="tilting", t=now)
                 elif ph == "handclimb":                    # nothing is sent: the pilot flies up with the phone
                     msg = (f"CLIMBING BY ITSELF {el:.0f} s - press SPACE when it is high enough "
@@ -600,10 +610,12 @@ def main():
                                 finally:
                                     cam["busy"] = False
                             threading.Thread(target=_tilt_down, daemon=True).start()
-                            say("Camera tilting down. Hands off the phone.", beeps=0)
+                            say("Camera going down. Slide your chair under the drone now, then sit still." if a.above_tilt <= -80
+                                else "Camera tilting down. Hands off the phone.", beeps=0)
                         auto.update(phase="tilting", t=now)
                 elif ph == "tilting":                      # ~10 s: gimbal to the bottom stop, then up to a.above_tilt
-                    msg = f"camera tilting down to {a.above_tilt} deg ... hands off the phone"
+                    msg = ("SLIDE YOUR CHAIR UNDER THE DRONE NOW, then sit still" if a.above_tilt <= -80
+                           else f"camera tilting down to {a.above_tilt} deg ... hands off the phone")
                     if not cam["busy"]:
                         events.append((round(t, 2), f"CAMERA at {a.above_tilt} deg"))
                         start_step(step)
@@ -629,7 +641,20 @@ def main():
                 elif ph == "landing":
                     msg = "AUTO: landing ..." if not auto["done"] else "AUTO: done - press Esc to save"
                 text_lines(fr, [msg], H // 2, (0, 255, 0), 1.0)
-            cv2.imshow("SESSION - SPACE = next step, Esc = end, T = take off, L = land", fr)
+            if a.simple:                                       # ONE big line: what to do right now
+                show = disp
+                if box is not None:
+                    cv2.rectangle(show, (int(box[0]), int(box[1])), (int(box[2]), int(box[3])), (0, 255, 0), 3)
+                big = (cue["text"] if running and cue["text"] else
+                       (msg if auto["phase"] else (cue["text"] or f"{name}: press SPACE to start")))
+                lines = wrap(big, 34)[:3]
+                cv2.rectangle(show, (0, 0), (W, 24 + 52 * len(lines)), (0, 0, 0), -1)
+                for i, l in enumerate(lines):
+                    cv2.putText(show, l, (15, 56 + 52 * i), cv2.FONT_HERSHEY_SIMPLEX, 1.35, (0, 255, 255), 3)
+                cv2.putText(show, "Esc = STOP (hover)", (15, H - 20), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 255), 2)
+            else:
+                show = fr
+            cv2.imshow("SESSION - SPACE = next step, Esc = end, T = take off, L = land", show)
             key = cv2.waitKey(1) & 0xFF
             if a.auto_advance and not a.auto and not running and now - (step_t0 or t0) > 3 and step < len(STEPS) - 1:
                 key = 32
@@ -639,6 +664,10 @@ def main():
                 break
             if key == 32 and auto["phase"] == "handclimb":     # AUTO: SPACE only ends the hand climb
                 key_space["hit"] = True
+            if key in (ord("d"), ord("D")) and auto["phase"] == "handclimb":
+                key_space["down"] = True
+            if key in (ord("k"), ord("K")) and auto["phase"] == "handclimb":
+                key_space["ok"] = True
             if key == 32 and not auto["phase"]:            # in AUTO mode SPACE does nothing (the sequence runs itself)
                 if running:
                     end_step()
