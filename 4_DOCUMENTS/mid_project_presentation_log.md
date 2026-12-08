@@ -147,6 +147,8 @@ as a second characteristic that also gives the distance to the user.
 
 - 8.12 Top-view user check: turban searched in the whole person box when the camera looks down -> user confirmed 0 -> 100 % (flight 2, 280 frames), 35 -> 63 % (flight 1); replay FOLLOWING 0 -> 92 %.
 
+- 8.12 Hall field day: live cable-pull safety PASS; first top view from ~3 m; tracking kept the user ~15 s without the turban (same ID); level stand swings left-right (turn + slide both busy 64 %) -> one-variable fix (turning only) next.
+
 ## 4. Method and decisions (the "why")
 - 22.11 M05 data: 4 clips from 20.11 (3 with the actor in a purple-red turban, 1 without, for false alarms), about
   1 frame/s, 152 frames, classes `user` and `person`, brightness 1.0 and 0.35 (low-light stand-in).

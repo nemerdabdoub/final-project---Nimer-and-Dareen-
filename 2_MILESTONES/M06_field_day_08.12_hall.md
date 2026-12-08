@@ -29,3 +29,11 @@ Filled in during the day by Claude from the session logs (`3_EVIDENCE/m06_tracki
 2. After a battery change DJI Fly came back in **Follow** mode (START button) -> the take-off press did nothing. Check Manual Control before every take-off.
 3. A shiny floor may make the drone drift when it only holds its own position (downward camera sees reflections). To check on the next stand-above run.
 4. The walker needs one clear sentence per test (stand still vs follow) before take-off.
+
+## Day ended 14:10 (Nimer left to eat). Open for TOMORROW 9.12
+1. **ABOVE STAND, proper run** (menu 3): walker still under the drone, turban ON, 1 min, area closed. x3. Watch for drift over the shiny floor.
+2. **ABOVE STEPS** (menu 4): single steps, the drone follows from above. First step the wrong way -> Esc. x2-3.
+3. **LEVEL STAND, turning only** (menu 2, `--no-slide`): does the left-right swinging stop? Compare with run 1 (64 % busy).
+4. Planned **turban-off** test (cue, 3 repeats, strangers nearby) - after 1-3.
+5. Copy the S24 side videos to `3_EVIDENCE/2026-12-08/side_camera/`.
+Before every take-off: DJI Fly in **Manual Control**; one clear sentence to the walker (stand still / follow).
