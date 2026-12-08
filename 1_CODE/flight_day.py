@@ -54,8 +54,8 @@ STEPS = [
      ["run_with_adb.py", "m06_follow.py", "--live", "--dry", "--colour", "--model", "yolo11m.pt"],
      ["User kept from above? (mostly / sometimes / no)", "Anything odd? (short text or Enter)"]),
     ("ladder_above", "5. GABI'S LADDER FROM ABOVE - same two tests, drone high, camera down (INDOORS)", "battery 1 (change if < 60 %)",
-     "Everything BY ITSELF: take-off, then it CLIMBS by itself - watch H on the phone (do not touch it) and press SPACE at ~3 m "
-     "(1 m below the ceiling; Esc if too close). Camera tilts down by itself, it keeps the distance it starts at, lands by itself.",
+     "Everything BY ITSELF: take-off, then it CLIMBS by itself - watch the DRONE by eye against a tape mark on the wall "
+     "(DJI Fly shows NO height in Manual Control) and press SPACE at ~3 m (1 m below the ceiling; Esc if too close). Camera tilts down by itself, it keeps the distance it starts at, lands by itself.",
      "Turban on, about 3 m in front of the drone. Same as step 3: STAND still 1 min, then ONE step per beep "
      "(away x3, right x3, left x3). " + CARD,
      "SIDE CAMERA again: the same helper films the whole test from the side, drone + user in the picture.",

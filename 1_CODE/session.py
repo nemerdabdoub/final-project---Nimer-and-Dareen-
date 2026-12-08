@@ -172,6 +172,11 @@ def main():
     ap.add_argument("--low-battery", type=int, default=F.LOW_BATTERY, help="stop following at this drone battery %% (default 30)")
     ap.add_argument("--climb-max", type=float, default=CLIMB_MAX_S, help="from-above: max seconds of the climb by itself "
                     "(room: 3; SPACE stops it earlier) (8.12)")
+    ap.add_argument("--climb-confirm", action="store_true", help="room from-above: climb a first burst, then the user "
+                    "confirms the height (SPACE = +0.5 s higher, wait 5 s = start), never over --climb-max (8.12)")
+    ap.add_argument("--climb-first", type=float, default=1.5, help="--climb-confirm: seconds of the first climb burst")
+    ap.add_argument("--climb-rate", type=float, default=0.2, help="ESTIMATED climb speed m/s at up stick 0.3 (only for "
+                    "the height shown on the laptop; not measured yet - today's log measures it)")
     ap.add_argument("--no-slide", action="store_true", help="Gabi's ladder: forward/back + turning only, no sideways slide "
                     "(solo rehearsal in a small space; 7.12)")
     ap.add_argument("--only", default="", help='auto steps to run, e.g. "FOLLOW TEST,ORBIT TEST" (default: TURN, FOLLOW, SIDE, ORBIT)')
@@ -492,12 +497,56 @@ def main():
                         step = AUTO_STEPS[auto["k"]]
                         if STEPS[step][1] == "ABOVE" and not auto.get("climbed"):
                             auto.update(phase="handclimb", t=now)
-                            say("Climbing by itself. Press SPACE when it is high enough.", beeps=2)
+                            say("Climbing by itself." if a.climb_confirm else
+                                "Climbing by itself. Press SPACE when it is high enough.", beeps=2)
                         else:
                             start_step(step)
                             auto.update(phase="run", t=now)
+                elif ph == "handclimb" and a.climb_confirm:   # ROOM (8.12): climb in bursts, the user confirms the height
+                    c = auto.setdefault("cl", {"used": 0.0, "burst": min(a.climb_first, a.climb_max), "t0": now, "win": None})
+                    if c["win"] is None:                       # climbing a burst
+                        run_s = now - c["t0"]
+                        if run_s < c["burst"]:
+                            drone.send_speeds(up=CLIMB_STICK)
+                        else:
+                            drone.stop()
+                            c["used"] += c["burst"]
+                            events.append((round(t, 2), f"CLIMB burst {c['burst']:.1f} s (total {c['used']:.1f} s)"))
+                            c["win"], key_space["hit"] = now, False
+                            say("Height OK? Space equals higher.", beeps=1)
+                        used = c["used"] + min(run_s, c["burst"])
+                    else:                                      # confirmation window
+                        used = c["used"]
+                        left = 5 - (now - c["win"])
+                        more = key_space["hit"] or (a.auto_advance and c["used"] < 1.0)
+                        if more and c["used"] + 0.1 < a.climb_max:
+                            key_space["hit"] = False
+                            c.update(burst=min(0.5, a.climb_max - c["used"]), t0=now, win=None)
+                        elif left <= 0 or more:
+                            c["done"] = True                   # height confirmed (or the cap is reached)
+                    h_est = 1.5 + a.climb_rate * used
+                    auto["h_est"] = h_est
+                    msg = (f"HEIGHT ~{h_est:.1f} m (ESTIMATE - check the tape on the wall) | climb used {used:.1f}/{a.climb_max:.1f} s"
+                           + ("" if c["win"] is None else f" | OK? SPACE = higher (+0.5 s), wait {max(0, 5 - (now - c['win'])):.0f} s = start"))
+                    if c.get("done"):
+                        drone.stop()
+                        key_space["hit"] = False
+                        auto["climbed"] = True
+                        events.append((round(t, 2), f"CLIMB confirmed: {used:.1f} s at up stick {CLIMB_STICK}, est. H {h_est:.1f} m"))
+                        if real and not cam["down"]:
+                            cam["down"], cam["busy"] = True, True
+
+                            def _tilt_down2():
+                                import gimbal
+                                try:
+                                    gimbal.tilt_to(ABOVE_TILT)
+                                finally:
+                                    cam["busy"] = False
+                            threading.Thread(target=_tilt_down2, daemon=True).start()
+                            say("Camera tilting down. Hands off the phone.", beeps=0)
+                        auto.update(phase="tilting", t=now)
                 elif ph == "handclimb":                    # nothing is sent: the pilot flies up with the phone
-                    msg = (f"CLIMBING BY ITSELF {el:.0f} s - press SPACE when DJI Fly shows H ~3 m "
+                    msg = (f"CLIMBING BY ITSELF {el:.0f} s - press SPACE when it is high enough "
                            f"(1 m below the ceiling). Esc = stop. Max {a.climb_max:.0f} s")
                     if not (key_space["hit"] or (a.auto_advance and el > 3) or el >= a.climb_max):
                         drone.send_speeds(up=CLIMB_STICK)      # the drone climbs; nobody touches the phone
@@ -526,7 +575,7 @@ def main():
                         start_step(step)
                         auto.update(phase="run", t=now)
                 elif ph == "run":
-                    msg = f"AUTO: {STEPS[step][0]} running"
+                    msg = f"AUTO: {STEPS[step][0]} running" + (f" | height ~{auto['h_est']:.1f} m (estimate)" if auto.get("h_est") else "")
                     if not running:
                         auto["k"] += 1
                         if auto["k"] < len(AUTO_STEPS):
