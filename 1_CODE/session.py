@@ -31,7 +31,7 @@ from command_delay_test import small_grey, shift_px
 OUT = Path(__file__).resolve().parent.parent / "3_EVIDENCE" / "m06_tracking"
 VIDEO_FPS = 25
 # real-time COMMANDS for the user: spoken by the laptop (Windows voice) + shown big. (seconds into the step, text)
-LADDER = ("STAND TEST", "STEP TEST", "STAND ABOVE", "STEP ABOVE")   # Gabi's ladder (meeting 7.12)
+LADDER = ("STAND TEST", "STEP TEST", "STAND ABOVE", "STEP ABOVE", "SLIDE ABOVE")   # Gabi's ladder (meeting 7.12)
 HOLD_S = 2.0            # ladder: first 2 s measure the user's size, then the drone keeps THAT distance (works level and from above)
 CLIMB_STICK = 0.3       # from-above ladder: the drone climbs by itself with this up stick ...
 CLIMB_MAX_S = 12.0      # ... until SPACE (pilot reads H ~3 m on the phone) or this limit; the climb time is logged = climb rate
@@ -55,6 +55,9 @@ CUES = {
                    (48, "Step 5 from above: one more step RIGHT."), (58, "Step 6 from above: one more step RIGHT."),
                    (68, "Step 7 from above: ONE step LEFT. Stand still."), (78, "Step 8 from above: one more step LEFT."),
                    (88, "Step 9 from above: one more step LEFT.")],
+    "SLIDE ABOVE": [(0, "Slide test from above. Sit still."),          # 8.12 dorm: chair slides under the drone (--overhead)
+                    (10, "Slide your chair half a meter to your RIGHT. Sit still."), (25, "Slide back to the middle. Sit still."),
+                    (40, "Slide your chair half a meter to your LEFT. Sit still."), (55, "Slide back to the middle. Sit still.")],
     "TURN TEST": [(0, "Turn test. Stand still, face the drone."), (3, "Walk slowly to your left, in a curve."), (13, "Stop."),
                   (16, "Walk slowly to your right, in a curve."), (26, "Stop."), (29, "Walk left again."), (36, "Stop.")],
     "FOLLOW TEST": [(0, "Follow test. Walk slowly away from the drone."), (8, "Stop."), (11, "Walk slowly toward the drone."),
@@ -112,6 +115,8 @@ STEPS = [
      "Stand still 1 minute, the drone is above in front of you."),
     ("STEP ABOVE", "ABOVE", 98, "Drone HIGH, camera down. One step, stop - drone FOLLOWS (forward/back + sideways) and stops. Esc = stop.",
      "On each beep: ONE step (away x3, right x3, left x3), then stand still."),
+    ("SLIDE ABOVE", "ABOVE", 70, "Drone above you, camera down. Chair slides right / back / left / back: drone moves over you. Esc = stop.",
+     "On each voice cue: slide the chair ~50 cm, then sit still."),
     ("TURN TEST", "TURN", 40, "Phone in hand. Drone only TURNS. Esc = stop.",
      "Walk slowly in an ARC around the drone (same distance), stop sometimes."),
     ("FOLLOW TEST", "FOLLOW", 60, "Phone in hand. Drone turns + moves forward/back. Esc = stop.",
@@ -628,6 +633,9 @@ def main():
                            else f"camera tilting down to {a.above_tilt} deg ... hands off the phone")
                     if not cam["busy"]:
                         events.append((round(t, 2), f"CAMERA at {a.above_tilt} deg"))
+                        if a.above_tilt <= -80:            # 8.12: from straight above the turban is mid-box -> search the whole box
+                            m05.TOP_VIEW = True            # flight 2 video: user confirmed 0 % -> 100 % (280 frames)
+                            events.append((round(t, 2), "TOP VIEW turban search: whole person box"))
                         start_step(step)
                         auto.update(phase="run", t=now)
                 elif ph == "run":

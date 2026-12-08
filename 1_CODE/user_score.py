@@ -30,7 +30,7 @@ def turban_parts(mask, box):
     x1, y1, x2, y2 = [int(v) for v in box]
     if x2 - x1 > m05.MAX_USER_W * W and y2 - y1 > m05.MAX_USER_H * H:
         return None
-    hy2 = y1 + max(1, int((y2 - y1) * m05.HEAD_PART))
+    hy2 = y2 if m05.TOP_VIEW else y1 + max(1, int((y2 - y1) * m05.HEAD_PART))  # 8.12 top view: whole box
     head = mask[max(0, y1):hy2, max(0, x1):x2]
     if not head.size:
         return None

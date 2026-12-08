@@ -64,6 +64,7 @@ TURBAN_HSV_FLIGHT = [((165, 110, 70), (179, 255, 255)), ((0, 190, 40), (8, 255, 
 WHITE_BALANCE = False   # 7.12 test: gray-world white balance before the colour check (removes the lamp colour cast)
 MIN_BLOB_AREA = 60                    # colour only: ignore specks smaller than this (pixels)
 HEAD_PART = 0.35                      # hybrid: look in the top 35% of each person box
+TOP_VIEW = False                      # 8.12: camera straight down -> the turban is mid-box, search the WHOLE box
 MIN_HEAD_FRACTION = 0.03              # hybrid: at least 3% of the head area turban-coloured ...
 CONTRAST = 2.0                        # ... and at least 2x more than the background just beside it
 MAX_USER_W, MAX_USER_H = 0.6, 0.9     # hybrid: a "person" wider than 60% AND taller than 90% of the frame is a hand
@@ -165,7 +166,7 @@ def hybrid_user(mask, people):
         x1, y1, x2, y2 = int(x1), int(y1), int(x2), int(y2)
         if x2 - x1 > MAX_USER_W * W and y2 - y1 > MAX_USER_H * H:
             continue                                     # fills the frame: a hand at the lens, not the user
-        hy2 = y1 + max(1, int((y2 - y1) * HEAD_PART))
+        hy2 = y2 if TOP_VIEW else y1 + max(1, int((y2 - y1) * HEAD_PART))
         head = mask[max(0, y1):hy2, max(0, x1):x2]
         if not head.size:
             continue
