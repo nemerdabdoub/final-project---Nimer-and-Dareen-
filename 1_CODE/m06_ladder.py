@@ -64,7 +64,9 @@ def load(path):
             try:
                 rows.append(dict(t=float(r[0]), step=r[1], running=r[2] == "1", state=r[3],
                                  box=[float(v) for v in r[5:9]] if r[5] else None,
-                                 yaw=float(r[9] or 0), fwd=float(r[10] or 0),
+                                 yaw=float(r[9] or 0), fwd=float(r[10] or 0), side=float(r[11] or 0),
+                                 fps=float(r[12]) if len(r) > 12 and r[12] else None,
+                                 batt=float(r[13]) if len(r) > 13 and r[13] else None,
                                  turban=float(r[14]) if len(r) > 14 and r[14] else None))
             except ValueError:
                 break
@@ -76,7 +78,7 @@ def stand(rows, W, H, name="STAND TEST"):
     if not run:
         return None
     held = [r for r in run if r["state"] == "FOLLOWING" and r["box"]]
-    busy = sum(1 for r in run if abs(r["yaw"]) > 1e-6 or abs(r["fwd"]) > 1e-6)
+    busy = sum(1 for r in run if abs(r["yaw"]) > 1e-6 or abs(r["fwd"]) > 1e-6 or abs(r.get("side", 0)) > 1e-6)
     out = dict(seconds=round(run[-1]["t"] - run[0]["t"], 1), frames=len(run),
                following=round(100 * len(held) / len(run), 1), busy=round(100 * busy / len(run), 1))
     if len(held) > 5:
@@ -151,6 +153,41 @@ def main():
         lines += ["Hold-the-start-distance targets: " + "; ".join(h.split(": ", 1)[1] for h in hold), ""]
     if not found:
         lines.append("No STAND TEST / STEP TEST in this log.")
+    # ---- run summary, saved automatically (Dareen 8.12): battery, air time, climb, camera, settings ----
+    ev = dict(events)
+    args = next((e[5:] for _t, e in events if e.startswith("ARGS ")), "")
+    bat = [r["batt"] for r in rows if r.get("batt")]
+    fps = [r["fps"] for r in rows if r.get("fps")]
+    t_up = next((t for t, e in events if e == "AUTO take off"), None)
+    t_dn = next((t for t, e in events if e == "AUTO land"), rows[-1]["t"] if rows else None)
+    air = round(t_dn - t_up) if t_up is not None and t_dn is not None else None
+    climb = "; ".join(e for _t, e in events if e.startswith("CLIMB"))
+    cam = "; ".join(e for _t, e in events if e.startswith("CAMERA"))
+    alerts = sorted({e for _t, e in events if e.startswith("ALERT") or "FROZEN" in e or "SEARCH" in e})
+    b0, b1 = (round(bat[0]), round(bat[-1])) if bat else ("-", "-")
+    lines += ["## Run summary (saved automatically)", "",
+              f"- settings: `{args or '-'}`",
+              f"- drone battery: {b0} % -> {b1} %" + (f" (used {b0 - b1} % in {air} s in the air)" if bat and air else ""),
+              f"- air time: {air if air is not None else '-'} s; laptop FPS median {np.median(fps):.1f}" if fps else
+              f"- air time: {air if air is not None else '-'} s",
+              f"- climb: {climb or '-'}", f"- camera: {cam or '-'}", f"- alerts: {'; '.join(alerts) or 'none'}", ""]
+    # one line per run in the day table (both ladder kinds)
+    sa = stand(rows, W, H, "STAND ABOVE") or stand(rows, W, H, "STAND TEST") or {}
+    sp = steps(rows, events, W, "STEP ABOVE") or steps(rows, events, W, "STEP TEST") or []
+    ok = [x["settle"] for x in sp if x["settle"] is not None]
+    OUT.mkdir(parents=True, exist_ok=True)
+    day = OUT / f"day_{p.stem.split('_')[1]}.md"
+    if not day.exists():
+        day.write_text("# Test runs of the day (one line per run, written by m06_ladder.py)\n\n| log | settings | battery % | air s | "
+                       "climb | stand following % | stand drift x/y % | turban seen % | steps settled | median settle s |\n"
+                       "|---|---|---|---|---|---|---|---|---|---|\n", encoding="utf-8")
+    old = day.read_text(encoding="utf-8")
+    if p.stem not in old:
+        short = args.replace("--model yolo11m.pt ", "").replace("--auto ", "")
+        day.write_text(old + f"| {p.stem} | `{short}` | {b0}->{b1} | {air if air is not None else '-'} | {climb.split(':', 1)[-1].strip() if climb else '-'} | "
+                       f"{sa.get('following', '-')} | {sa.get('drift_x', '-')}/{sa.get('drift_y', '-')} | {sa.get('turban_seen', '-')} | "
+                       f"{len(ok)}/{len(sp) if sp else '-'} | {round(float(np.median(ok)), 2) if ok else '-'} |\n", encoding="utf-8")
+    lines += [f"Day table: {day}", ""]
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / (p.stem + ".md")).write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))

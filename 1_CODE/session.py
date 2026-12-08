@@ -35,6 +35,7 @@ LADDER = ("STAND TEST", "STEP TEST", "STAND ABOVE", "STEP ABOVE")   # Gabi's lad
 HOLD_S = 2.0            # ladder: first 2 s measure the user's size, then the drone keeps THAT distance (works level and from above)
 CLIMB_STICK = 0.3       # from-above ladder: the drone climbs by itself with this up stick ...
 CLIMB_MAX_S = 12.0      # ... until SPACE (pilot reads H ~3 m on the phone) or this limit; the climb time is logged = climb rate
+OVH_K, OVH_DEAD, OVH_MAX = 0.5, 0.08, 0.15   # OVERHEAD follow (8.12): gain, dead band (share of picture), max stick (slow)
 ABOVE_TILT = -30        # camera tilt for the from-above steps (deg; tilt_to has no read-back, measured 11.4 px/deg)
 CUES = {
     # GABI'S LADDER (meeting 7.12): stability first, then single steps, slowly, indoors without wind; filmed from the side too
@@ -179,6 +180,8 @@ def main():
                     "the height shown on the laptop; not measured yet - today's log measures it)")
     ap.add_argument("--above-tilt", type=float, default=ABOVE_TILT, help="camera tilt for the from-above steps (deg); "
                     "-90 = straight down = OVERHEAD (8.12)")
+    ap.add_argument("--overhead", action="store_true", help="from-above steps with the camera straight down: follow by flying "
+                    "forward/back + sideways to keep the user in the middle (no turning) (8.12)")
     ap.add_argument("--hover-only", action="store_true", help="ladder: send NO sticks, the drone holds its own position "
                     "(overhead stand test: the user sits under it; detection + scores still logged) (8.12)")
     ap.add_argument("--no-slide", action="store_true", help="Gabi's ladder: forward/back + turning only, no sideways slide "
@@ -389,10 +392,20 @@ def main():
                             events.append((round(t, 2), f"HOLD DISTANCE: target height {ctl.target_h:.2f} of the picture"))
                     yaw, fwd = ctl.step(box, state, W, H)
                     side = ctl.side
+                    if a.overhead and mode == "ABOVE":     # OVERHEAD (8.12): camera straight down -> keep the user in the
+                        yaw = fwd = side = 0.0             # middle by flying forward/back + sideways, no turning
+                        if state == "FOLLOWING" and box is not None:
+                            ex = (box[0] + box[2]) / 2 / W - 0.5      # + = user right of centre -> fly right
+                            ey = (box[1] + box[3]) / 2 / H - 0.5      # + = user low in the picture = behind -> fly back
+                            if abs(ex) > OVH_DEAD:
+                                side = float(np.clip(OVH_K * (ex - np.sign(ex) * OVH_DEAD), -OVH_MAX, OVH_MAX))
+                            if abs(ey) > OVH_DEAD:
+                                fwd = float(np.clip(-OVH_K * (ey - np.sign(ey) * OVH_DEAD), -OVH_MAX, OVH_MAX))
                     if mode == "ORBIT" and state == "FOLLOWING":
                         side = ORBIT_SIDE                  # steady slide; yaw keeps her centred, fwd keeps the distance = circle
                     near_other = any(b != box and (b[3] - b[1]) / H > CLOSE_OTHER for b in boxes)
-                    near_user = box is not None and (box[3] - box[1]) / H > CLOSE_USER
+                    near_user = (box is not None and (box[3] - box[1]) / H > CLOSE_USER
+                                 and not (a.overhead and mode == "ABOVE"))   # from above the user always looks big
                     if near_other or near_user:            # SAFETY: people close -> only turning on the spot is allowed
                         fwd = side = 0.0
                         say("Someone close. Holding position.", alert=True)
@@ -638,6 +651,7 @@ def main():
             w.writerows(rows)
             w.writerow([])
             w.writerow(["EVENTS"])
+            w.writerow([0.0, "ARGS " + " ".join(sys.argv[1:])])     # settings of this run (read by m06_ladder, 8.12)
             w.writerows(events)
         print(f"\nSaved: {vpath}\n       {cpath}")
         for e in events:
