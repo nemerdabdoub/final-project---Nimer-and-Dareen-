@@ -175,6 +175,8 @@ def main():
                     "(room: 3; SPACE stops it earlier) (8.12)")
     ap.add_argument("--climb-confirm", action="store_true", help="room from-above: climb a first burst, then the user "
                     "confirms the height (SPACE = +0.5 s higher, wait 5 s = start), never over --climb-max (8.12)")
+    ap.add_argument("--climb-stick", type=float, default=CLIMB_STICK, help="up stick for the climb by itself (8.12: 0.3 measured "
+                    "very slow, ~1.3 m after 4.5 s in the room)")
     ap.add_argument("--climb-first", type=float, default=1.5, help="--climb-confirm: seconds of the first climb burst")
     ap.add_argument("--climb-rate", type=float, default=0.2, help="ESTIMATED climb speed m/s at up stick 0.3 (only for "
                     "the height shown on the laptop; not measured yet - today's log measures it)")
@@ -531,7 +533,7 @@ def main():
                     if c["win"] is None:                       # climbing a burst
                         run_s = now - c["t0"]
                         if run_s < c["burst"]:
-                            drone.send_speeds(up=CLIMB_STICK)
+                            drone.send_speeds(up=a.climb_stick)
                         else:
                             drone.stop()
                             c["used"] += c["burst"]
@@ -550,13 +552,13 @@ def main():
                             c["done"] = True                   # height confirmed (or the cap is reached)
                     h_est = 1.5 + a.climb_rate * used
                     auto["h_est"] = h_est
-                    msg = (f"HEIGHT ~{h_est:.1f} m (ESTIMATE - check the tape on the wall) | climb used {used:.1f}/{a.climb_max:.1f} s"
+                    msg = (f"HEIGHT: LOOK AT THE STICKER (no height reading exists) | climb used {used:.1f}/{a.climb_max:.1f} s"
                            + ("" if c["win"] is None else f" | OK? SPACE = higher (+0.5 s), wait {max(0, 5 - (now - c['win'])):.0f} s = start"))
                     if c.get("done"):
                         drone.stop()
                         key_space["hit"] = False
                         auto["climbed"] = True
-                        events.append((round(t, 2), f"CLIMB confirmed: {used:.1f} s at up stick {CLIMB_STICK}, est. H {h_est:.1f} m"))
+                        events.append((round(t, 2), f"CLIMB confirmed: {used:.1f} s at up stick {a.climb_stick}, est. H {h_est:.1f} m"))
                         if real and not cam["down"]:
                             cam["down"], cam["busy"] = True, True
 
@@ -573,12 +575,12 @@ def main():
                     msg = (f"CLIMBING BY ITSELF {el:.0f} s - press SPACE when it is high enough "
                            f"(1 m below the ceiling). Esc = stop. Max {a.climb_max:.0f} s")
                     if not (key_space["hit"] or (a.auto_advance and el > 3) or el >= a.climb_max):
-                        drone.send_speeds(up=CLIMB_STICK)      # the drone climbs; nobody touches the phone
+                        drone.send_speeds(up=a.climb_stick)      # the drone climbs; nobody touches the phone
                     else:
                         drone.stop()
                         key_space["hit"] = False
                         auto["climbed"] = True
-                        events.append((round(t, 2), f"CLIMB by itself: {el:.1f} s at up stick {CLIMB_STICK} "
+                        events.append((round(t, 2), f"CLIMB by itself: {el:.1f} s at up stick {a.climb_stick} "
                                                     f"({'SPACE' if el < a.climb_max else 'time limit'})"))
                         if real and not cam["down"]:           # camera down AFTER the climb: nobody touches the phone meanwhile
                             cam["down"], cam["busy"] = True, True
@@ -599,16 +601,23 @@ def main():
                         start_step(step)
                         auto.update(phase="run", t=now)
                 elif ph == "run":
-                    msg = f"AUTO: {STEPS[step][0]} running" + (f" | height ~{auto['h_est']:.1f} m (estimate)" if auto.get("h_est") else "")
+                    msg = f"AUTO: {STEPS[step][0]} running"
                     if not running:
                         auto["k"] += 1
                         if auto["k"] < len(AUTO_STEPS):
                             auto.update(phase="gap", t=now)
                         else:
-                            events.append((round(t, 2), "AUTO land"))
-                            auto_bg(drone.land, "land")
-                            say("Landing. Stay back.", alert=True)
-                            auto.update(phase="landing", t=now)
+                            say("Test done. Move out from under the drone. Landing in ten seconds.", alert=True)
+                            events.append((round(t, 2), "LANDING WARNING 10 s"))
+                            auto.update(phase="prelanding", t=now)
+                elif ph == "prelanding":                   # 8.12: the user knows WHEN it lands (and gets out from under it)
+                    msg = f"LANDING IN {max(0, 10 - el):.0f} s - MOVE OUT FROM UNDER THE DRONE"
+                    drone.stop()
+                    if el >= 10:
+                        events.append((round(t, 2), "AUTO land"))
+                        auto_bg(drone.land, "land")
+                        say("Landing now. Stay back.", alert=True)
+                        auto.update(phase="landing", t=now)
                 elif ph == "landing":
                     msg = "AUTO: landing ..." if not auto["done"] else "AUTO: done - press Esc to save"
                 text_lines(fr, [msg], H // 2, (0, 255, 0), 1.0)

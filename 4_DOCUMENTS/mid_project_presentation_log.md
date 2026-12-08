@@ -184,6 +184,8 @@ as a second characteristic that also gives the distance to the user.
 
 - 8.12: FLIGHT DAY MISSION BOOK - the whole filming day as one printable book generated from the flight program (timeline, roles, battery plan, one card per mission with pass line and fail action).
 
+- 8.12: FIRST OVERHEAD FLIGHT (solo, dorm): camera straight down over the user, top view of the turban; measured battery use ~8.5 %/min; found: climb stick 0.3 too slow + height cannot be read from the app (estimate off by ~0.7 m) -> wall mark + user-confirmed climb.
+
 ## 6. Problems we hit and how we solved them
 - 7.11 Small stick pushes (0.1-0.2 for 0.4-0.5 s) moved the Neo only a few cm → raised to 0.3 for 0.5 s (cap 0.4).
 - 22.11 Colour only gives many false alarms (a red mural in the scene) → hybrid: colour only counts on a person's head.
