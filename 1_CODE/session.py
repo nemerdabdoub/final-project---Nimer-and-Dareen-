@@ -552,13 +552,21 @@ def main():
                             c["done"] = True                   # height confirmed (or the cap is reached)
                     h_est = 1.5 + a.climb_rate * used
                     auto["h_est"] = h_est
-                    msg = (f"HEIGHT: LOOK AT THE STICKER (no height reading exists) | climb used {used:.1f}/{a.climb_max:.1f} s"
+                    if now - c.get("st_t", 0) > 0.4:           # 8.12: height from the 150/190 cm wall stickers (camera level)
+                        import sticker_height
+                        c["st_t"] = now
+                        c["st_h"] = sticker_height.height_cm(fr)[0]
+                    if c.get("st_h") is not None:
+                        c["st_last"] = c["st_h"]
+                    msg = ((f"STICKERS SAY ~{c['st_h']:.0f} cm (check by eye)" if c.get("st_h") is not None
+                            else "HEIGHT: LOOK AT THE STICKER (stickers not in view)") + f" | climb used {used:.1f}/{a.climb_max:.1f} s"
                            + ("" if c["win"] is None else f" | OK? SPACE = higher (+0.5 s), wait {max(0, 5 - (now - c['win'])):.0f} s = start"))
                     if c.get("done"):
                         drone.stop()
                         key_space["hit"] = False
                         auto["climbed"] = True
-                        events.append((round(t, 2), f"CLIMB confirmed: {used:.1f} s at up stick {a.climb_stick}, est. H {h_est:.1f} m"))
+                        events.append((round(t, 2), f"CLIMB confirmed: {used:.1f} s at up stick {a.climb_stick}, "
+                                                    f"stickers {('%.0f cm' % c['st_last']) if c.get('st_last') is not None else 'not seen'}"))
                         if real and not cam["down"]:
                             cam["down"], cam["busy"] = True, True
 
