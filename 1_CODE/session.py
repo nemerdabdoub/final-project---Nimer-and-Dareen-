@@ -200,7 +200,7 @@ def main():
     drone = Drone().__enter__()
     real = not os.environ.get("DRONE_SIM")
     OUT.mkdir(parents=True, exist_ok=True)
-    stamp = time.strftime("%Y%m%d_%H%M%S")
+    stamp = time.strftime("%Y%m%d_%H%M%S") + ("" if real else "_SIM")   # 8.12: simulator files are marked, never mixed up
     vpath, cpath = OUT / f"session_{stamp}.mp4", OUT / f"session_{stamp}.csv"
     writer, written, t0 = None, 0, time.perf_counter()
     rpath, rwriter = OUT / f"session_{stamp}_raw.mp4", None   # CLEAN video (no boxes/text, same frames) for tracker re-runs + CVAT (R1)
@@ -631,9 +631,14 @@ def main():
                             events.append((round(t, 2), "LANDING WARNING 10 s"))
                             auto.update(phase="prelanding", t=now)
                 elif ph == "prelanding":                   # 8.12: the user knows WHEN it lands (and gets out from under it)
-                    msg = f"LANDING IN {max(0, 10 - el):.0f} s - MOVE OUT FROM UNDER THE DRONE"
+                    under = a.above_tilt <= -80 and len(boxes) > 0   # 8.12: camera looks down -> it SEES if someone is under it
+                    msg = (f"LANDING IN {max(0, 10 - el):.0f} s - MOVE OUT FROM UNDER THE DRONE" if el < 10 else
+                           "SOMEONE IS STILL UNDER THE DRONE - MOVE OUT (it waits)")
                     drone.stop()
-                    if el >= 10:
+                    if el >= 10 and under and now - auto.get("under_said", 0) > 6:
+                        auto["under_said"] = now
+                        say("Someone is still under the drone. Move out.", alert=True)
+                    if el >= 10 and not under:
                         events.append((round(t, 2), "AUTO land"))
                         auto_bg(drone.land, "land")
                         say("Landing now. Stay back.", alert=True)
