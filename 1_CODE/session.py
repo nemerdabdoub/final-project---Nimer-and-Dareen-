@@ -300,12 +300,17 @@ def main():
         threading.Thread(target=run, daemon=True).start()
 
     print("SESSION: SPACE = start / next step, Esc = end, T = take off, L = land.")
+    wait_msg = {"t": time.perf_counter()}
     try:
         while True:
             fr = drone.get_frame()
             if fr is None:
                 if real and watch.update(None, time.perf_counter()):
                     drone.stop()                               # no video at all -> hover (a held stick would keep moving)
+                nowait = time.perf_counter()
+                if nowait - wait_msg["t"] > 5:                 # 8.12: say WHY nothing happens
+                    wait_msg["t"] = nowait
+                    print("  WAITING for the drone picture: phone awake? DJI Fly on the CAMERA screen? drone ON?")
                 time.sleep(0.01)
                 continue
             fr = fr.copy()
