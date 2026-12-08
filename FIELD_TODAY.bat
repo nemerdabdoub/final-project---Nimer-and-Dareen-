@@ -21,8 +21,8 @@ set "C="
 set /p C=Type a number and press Enter: 
 if "%C%"=="1" ("%PY%" run_with_adb.py log_run.py preflight.py & "%PY%" run_with_adb.py log_run.py auto_ground_check.py)
 if "%C%"=="2" "%PY%" run_with_adb.py session.py --auto --model yolo11m.pt --only "STAND TEST,STEP TEST" --no-slide --voice --simple
-if "%C%"=="3" "%PY%" run_with_adb.py session.py --auto --model yolo11m.pt --only "STAND ABOVE" --stand --climb-confirm --climb-stick 0.5 --climb-first 6.0 --climb-target 300 --climb-stop-cm 340 --climb-max 14 --above-tilt -90 --hover-only --voice --simple
-if "%C%"=="4" "%PY%" run_with_adb.py session.py --auto --model yolo11m.pt --only "STEP ABOVE" --stand --climb-confirm --climb-stick 0.5 --climb-first 6.0 --climb-target 300 --climb-stop-cm 340 --climb-max 14 --above-tilt -90 --overhead --voice --simple
+if "%C%"=="3" "%PY%" run_with_adb.py session.py --auto --model yolo11m.pt --only "STAND ABOVE" --stand --climb-confirm --climb-stick 0.5 --climb-first 8.0 --climb-target 300 --climb-stop-cm 340 --climb-max 14 --above-tilt -90 --hover-only --voice --simple
+if "%C%"=="4" "%PY%" run_with_adb.py session.py --auto --model yolo11m.pt --only "STEP ABOVE" --stand --climb-confirm --climb-stick 0.5 --climb-first 8.0 --climb-target 300 --climb-stop-cm 340 --climb-max 14 --above-tilt -90 --overhead --voice --simple
 if "%C%"=="5" "%PY%" run_with_adb.py m06_follow.py --live --colour --model yolo11m.pt --search-lost
 if "%C%"=="6" "%PY%" m06_ladder.py
 if not "%C%"=="0" (pause & goto menu)
