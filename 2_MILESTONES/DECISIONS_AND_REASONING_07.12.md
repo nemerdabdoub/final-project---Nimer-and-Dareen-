@@ -8,7 +8,7 @@ what we found when we checked the repo, what was decided, and what is still open
 - **Simple words first**, then the detail. Explain what a method is (tracker, HOTA, twin) before using its name.
 - **Automate and remind**: she will not remember the field-day items. When she says "field day / we're flying", run `M06_next_field_day_ADDITIONS.md` R1-R6 actively; do not wait for a date.
 - **Do things, do not just suggest them**, but flight-critical changes go in OFF by default and are applied only after an offline/twin test (she accepted this).
-- Keep project files neutral; her private evidence log stays on her laptop only.
+- Keep project files neutral.
 
 ## 1. What to explain to Gabi: aim -> what we did -> what we got -> what is open
 - Aim: autonomous DJI Neo finds one user, follows, guides to a target. M06 plan line: 60 s tracking, losses + recovery time, tracker comparison, demo.

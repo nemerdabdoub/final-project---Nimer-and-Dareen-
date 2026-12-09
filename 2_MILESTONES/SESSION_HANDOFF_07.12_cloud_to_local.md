@@ -11,4 +11,4 @@
 3. **Edge catching (R5):** it is standard in follow-me drones (P/PID on the box error + feed-forward / delay prediction + gain that grows with error). Cloud result says no gain on one clip, so it is NOT applied; apply for the next flight ONLY if the twin shows a clear gain without more oscillation; then fly it with `--edge-extra` and `--predict`, numbers in the field note.
 4. **Real-flight tracker test (R1) and HOTA/IDF1 (R3, R6, TrackEval)** stay on the list until done.
 5. **Friday 11.12 weekend session:** "explain every block" (what it does, why, measured result) + fill the `can explain it` column of the statement draft.
-6. Keep all project documents neutral (no personal information about either partner); keep the private evidence log on her laptop only, never in git.
+6. Keep all project documents neutral (no personal information about either partner).
