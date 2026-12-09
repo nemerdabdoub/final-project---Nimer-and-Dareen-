@@ -47,6 +47,7 @@ as a second characteristic that also gives the distance to the user.
 - M06 user tracking: due 7.12, not started.
 
 ## 3. Results and numbers
+- 9.12: first proper stand-from-above (52 s at ~3 m, camera down): drone held its place, user found 55 % - from straight above YOLO often finds no person (detector limit, not colour); live YOLO11m on battery 11.6 FPS.
 - 25.11 `m06_follow.py` reproduced on a second laptop (69/10/20 %, 11.7 FPS CPU); without `--colour` the red-shirt passer-by
   holds the USER lock 4-7 s (checked by eye). **BoT-SORT ReID (deep appearance) = no gain (5/1500 frames)**: tracker IDs were
   right, the identity-selection rule is the weak point → enrolment embedding + learned score next (Nimer).
