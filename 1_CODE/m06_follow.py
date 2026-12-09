@@ -448,7 +448,7 @@ def main():
             r = model.track(fr, persist=True, classes=[0], conf=m05.CONF, tracker=f"{a.tracker}.yaml", verbose=False)[0]
             boxes = r.boxes.xyxy.cpu().numpy().astype(int).tolist()
             ids = r.boxes.id.cpu().numpy().astype(int).tolist() if r.boxes.id is not None else [None] * len(boxes)
-            mask = m05.turban_mask(fr)
+            mask = m05.turban_mask_boxes(fr, boxes)              # 9.12 speed: colour only where the hybrid reads it (identical picks 240/240)
             colour_box = m05.hybrid_user(mask, boxes)
             scores = user_scores(mask, boxes)                  # turban score per box
             if a.colour:

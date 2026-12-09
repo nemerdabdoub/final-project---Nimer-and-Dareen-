@@ -3,6 +3,7 @@ label_tool.py - Project 3760, M05: correct the suggested labels, frame by frame,
 
   python label_tool.py nimer      your half   (M05_data/to_label_Nimer)
   python label_tool.py dareen     Dareen's half (M05_data/to_label_Dareen)
+  python label_tool.py topview    9.12: people seen from above (3_EVIDENCE/topview_train), saved to topview_train/labels
 
 It opens each frame with the suggested boxes already drawn and saves YOUR corrected labels straight into
 M05_data/labels/ (YOLO format, same file names), every time you move to another frame. No upload, no export.
@@ -75,12 +76,22 @@ def box_at(boxes, px, py, W, H):
     return best
 
 
+TOPVIEW = Path(__file__).resolve().parent.parent / "3_EVIDENCE" / "topview_train"   # 9.12: top-view training frames
+
+
 def main():
+    global OUT
     who = sys.argv[1].lower() if len(sys.argv) > 1 else ""
-    if who not in HALVES:
+    if who == "topview":                           # 9.12: python label_tool.py topview  (frames from topview_data.py)
+        images = sorted((TOPVIEW / "images").glob("*.jpg"))
+        suggested, OUT = TOPVIEW / "labels_suggested", TOPVIEW / "labels"
+        if not images:
+            sys.exit("No frames: run  python topview_data.py extract  first")
+    elif who not in HALVES:
         sys.exit(__doc__)
-    images = sorted((HALVES[who] / "1_images").glob("*.jpg"))
-    suggested = HALVES[who] / "2_labels"
+    else:
+        images = sorted((HALVES[who] / "1_images").glob("*.jpg"))
+        suggested = HALVES[who] / "2_labels"
     if not images:
         sys.exit(f"No frames in {HALVES[who] / '1_images'}: git pull first")
 

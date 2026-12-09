@@ -1,0 +1,14 @@
+# 9.12: BoT-SORT for the camera looking straight DOWN. YOLO (trained on side views) gives a person seen from above
+# only 0.10-0.40 confidence, so the default 0.25 gates drop her. Same as botsort.yaml, lower thresholds only.
+tracker_type: botsort
+track_high_thresh: 0.10
+track_low_thresh: 0.05
+new_track_thresh: 0.10
+track_buffer: 30
+match_thresh: 0.8
+fuse_score: True
+gmc_method: sparseOptFlow
+proximity_thresh: 0.5
+appearance_thresh: 0.8
+with_reid: False
+model: auto

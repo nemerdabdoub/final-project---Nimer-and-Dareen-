@@ -148,6 +148,51 @@ def turban_mask(bgr):
     return cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
 
 
+def turban_blob(bgr, min_a=0.003, max_a=0.15, min_fill=0.3):
+    """9.12 FIX 2 (from above): YOLO often gives NO box for a person seen straight from above (0.00-0.22 on a clear view),
+    but the turban is a big red patch. Returns the box [x1, y1, x2, y2] of the biggest turban-coloured blob, or None if it
+    is too small (noise), too big (a red wall) or too ragged (fill < min_fill of its box)."""
+    mk = turban_mask(bgr)
+    n, _, st, _ = cv2.connectedComponentsWithStats(mk)
+    if n <= 1:
+        return None
+    i = 1 + int(np.argmax(st[1:, 4]))
+    x, y, w, h, area = (int(v) for v in st[i])
+    if not (min_a <= area / mk.size <= max_a) or area / max(1, w * h) < min_fill:
+        return None
+    return [x, y, x + w, y + h]
+
+
+def turban_mask_boxes(bgr, boxes):
+    """9.12 SPEED: the same mask as turban_mask(), but computed only where the hybrid reads it (each person box plus the
+    half-box strips beside it, + 2 px for the 3x3 opening). Same brightness gain (from the WHOLE picture, exactly as before),
+    so inside those areas the result is identical; the rest of the picture stays 0 (nothing reads it)."""
+    if WHITE_BALANCE or not len(boxes):
+        return turban_mask(bgr) if WHITE_BALANCE else np.zeros(bgr.shape[:2], np.uint8)
+    H, W = bgr.shape[:2]
+    b, g, r = cv2.split(bgr)
+    vmean = cv2.mean(cv2.max(cv2.max(b, g), r))[0]            # V channel of HSV = max(B, G, R)
+    gain = min(4.0, 110.0 / max(1.0, float(vmean)))
+    out = np.zeros((H, W), np.uint8)
+    for (x1, y1, x2, y2) in boxes:
+        sw = max(4, (int(x2) - int(x1)) // 2)
+        X1, X2 = max(0, int(x1) - sw - 2), min(W, int(x2) + sw + 2)
+        Y1, Y2 = max(0, int(y1) - 2), min(H, int(y2) + 2)
+        if X2 <= X1 or Y2 <= Y1:
+            continue
+        hsv = cv2.cvtColor(bgr[Y1:Y2, X1:X2], cv2.COLOR_BGR2HSV)
+        hsv[:, :, 2] = np.clip(hsv[:, :, 2].astype(np.float32) * gain, 0, 255).astype(np.uint8)
+        m = np.zeros(hsv.shape[:2], np.uint8)
+        for lo, hi in TURBAN_HSV:
+            m |= cv2.inRange(hsv, np.array(lo), np.array(hi))
+        m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+        a1, a2 = max(0, int(x1) - sw), min(W, int(x2) + sw)          # the area the hybrid reads (no 2 px edge, where the
+        b1, b2 = max(0, int(y1)), min(H, int(y2))                    # opening sees a cut-off picture)
+        if a2 > a1 and b2 > b1:
+            out[b1:b2, a1:a2] = m[b1 - Y1:b2 - Y1, a1 - X1:a2 - X1]
+    return out
+
+
 def colour_only_user(mask):
     """the biggest turban-coloured blob -> its centre (x, y), or None"""
     n, _, stats, cent = cv2.connectedComponentsWithStats(mask)
