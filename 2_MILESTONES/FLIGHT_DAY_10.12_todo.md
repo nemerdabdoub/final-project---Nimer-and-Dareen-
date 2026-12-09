@@ -16,11 +16,12 @@ The code also saves the full phone screen every ~10 s by itself (N9), so nothing
 | 1 | **1 CHECK** | nobody under the drone | press 1, wait | PASS lines | 3 min |
 | 2 | **N11 by hand** (no script) | pilot | take off by hand, hover ~2 m, tap the full-screen icon `[ ]` in DJI Fly → **phone screenshot**; tilt the camera fully down → **screenshot of the angle**; **exit full screen**, land | is there an "H" number on the full screen? the angle = −90? | 3 min |
 | 3 | **8** LOW CEILING ABOVE: STEPS | Nimer = user, under the drone | stand still, then steps when the voice says | "LOCK UNDER" + "KEEP LOCK" in the log; following ↑ vs 9.12 (Nimer 0–41 %) | 5 min |
-| 4 | **8** again (check A) | Nimer under the drone; for the first 5 s the pilot (phone in hand) stands right next to him, then steps out | — | voice "Only the user under me" + "LOCK UNDER WAIT", then it locks Nimer | 5 min |
+| 4 | **4** (high room, ~2.5–3 m; safer than menu 8 because two heads are under the drone) – check A | Nimer under the drone; for the first 5 s the pilot (phone in hand) stands right next to him, then steps out | — | voice "Only the user under me" + "LOCK UNDER WAIT", then it locks Nimer | 5 min |
 | 5 | **10** STEPS FASTER | same as 3 | same steps | more following than menu 8, no swinging (side video) | 5 min |
 | 6 | **4** ABOVE: STEPS (high room) | Dareen = user | press SPACE to climb to the **2 m** tape mark, K, steps; repeat at **2.5 m** and **3 m** (one flight each) | which height follows best (N5) | 3 × 5 min |
 | 7 | **2** LEVEL LADDER + **walk-in** | user stands; at ~30 s a second person walks to ~1 m of the drone and back | — | **one** close alarm (+ saved picture) at ~1 m, **none** otherwise (N1) | 5 min |
 | 8 | **9** PROFILE B + **crossing** | user stands; second person walks **in front of** the user 3× (once in red if possible) | — | 0 wrong person (A3) | 5 min |
+| 8b | **9** PROFILE B, **60 s walk** (work-plan requirement for tracking!) | user walks slowly back and forth / in a circle for 60 s, level | — | following ≥ 90 %, number of losses counted | 5 min |
 | 9 | **11** DELAY ×10 | nobody needed, still scene | press 11 only | 10 delay values (N8) | 5 min |
 
 ## IF TIME / BATTERY LEFT

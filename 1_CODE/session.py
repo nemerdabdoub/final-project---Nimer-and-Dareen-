@@ -36,7 +36,7 @@ HOLD_S = 2.0            # ladder: first 2 s measure the user's size, then the dr
 CLIMB_STICK = 0.3       # from-above ladder: the drone climbs by itself with this up stick ...
 CLIMB_MAX_S = 12.0      # ... until SPACE (pilot reads H ~3 m on the phone) or this limit; the climb time is logged = climb rate
 LOCK_UNDER_S = 10.0     # 9.12: from above, lock on the person under the drone during the first 10 s of a test
-                        # (max wait ~1 % battery: Neo ~18 min/battery; after 10 s the normal turban pick takes over)
+                        # (max wait ~1.5 % battery: measured 8.5 %/min on 8.12; after 10 s the normal turban pick takes over)
 TURBAN_STEER_S = 10.0   # 9.12 FIX 2: steer on the turban patch at most 10 s after YOLO last had the user
 OVH_K, OVH_DEAD, OVH_MAX = 0.5, 0.08, 0.15   # OVERHEAD follow (8.12): gain, dead band (share of picture), max stick (slow)
 ABOVE_TILT = -30        # camera tilt for the from-above steps (deg; tilt_to has no read-back, measured 11.4 px/deg)
