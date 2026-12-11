@@ -1,0 +1,13 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "RRT* reminder (21.12 milestone)",
+      "type": "shell",
+      "command": "python tools/rrt_reminder.py",
+      "runOptions": { "runOn": "folderOpen" },
+      "presentation": { "reveal": "always", "panel": "dedicated", "focus": false },
+      "problemMatcher": []
+    }
+  ]
+}

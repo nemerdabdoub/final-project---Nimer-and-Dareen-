@@ -29,3 +29,4 @@ START_HERE.txt
 # force-land flag and result (runtime only)
 1_CODE/FORCE_LAND
 1_CODE/FORCE_LAND_RESULT.txt
+tools/.rrt_reminder_done
