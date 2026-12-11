@@ -5,7 +5,7 @@ control_compare.py - 11.12 (Dareen): which way of pressing the DJI Fly stick giv
          (the plain Android command; the way some other teams drive DJI Fly)
 Each: 10 turns, alternating right / left (so the drone ends where it started), 3 s apart.
 The turn angle is measured from the picture (how far the whole picture slides), the SAME way for A and B.
-Winner = the smaller spread (CV = standard deviation / mean) of the turn angles. HFOV 82 deg is an ESTIMATE, but it is
+Winner = the smaller spread (CV = standard deviation / mean) of the turn angles. HFOV 76.1 deg is MEASURED (11.12 chessboard); anyway it is
 the same for A and B, so the comparison (CV) does not depend on it.
 
 SAFETY: drone HOVERING ~1 m, DJI Fly in MANUAL CONTROL (sticks visible), phone in hand, nobody near, a still textured
@@ -19,6 +19,9 @@ import subprocess
 import sys
 import time
 
+os.chdir(os.path.dirname(os.path.abspath(__file__)))  # lab code opens settings.txt from here
+os.environ["PATH"] = os.getcwd() + os.pathsep + os.environ.get("PATH", "")  # lab scrcpy.py calls plain "adb"
+
 import cv2
 import numpy as np
 
@@ -28,7 +31,7 @@ from drone_interface import Drone
 HERE = os.path.dirname(os.path.abspath(__file__))
 ADB = os.path.join(HERE, "adb.exe")
 STICK, PULSE_S, GAP_S, N = 0.3, 0.6, 3.0, 10
-HFOV = 82.0                                   # ESTIMATED (same for A and B)
+HFOV = 76.1                                   # MEASURED 11.12 (calibrate_camera.py, chessboard, fx 690 px); was 82 estimated
 
 
 def settings():
@@ -38,6 +41,25 @@ def settings():
             k, v = line.split("=")
             s[k.strip()] = int(v)
     return s
+
+
+VW = None                                     # 11.12: laptop video of the whole test (evidence)
+
+
+VW_T = [0.0]
+
+
+def rec(fr):
+    global VW
+    if time.perf_counter() - VW_T[0] < 1 / 30:      # write at real speed (30 fps), not every repeated frame
+        return
+    VW_T[0] = time.perf_counter()
+    if VW is None:
+        d = os.path.join(HERE, "..", "3_EVIDENCE", time.strftime("%Y-%m-%d"))
+        os.makedirs(d, exist_ok=True)
+        VW = cv2.VideoWriter(os.path.join(d, f"control_compare_{time.strftime('%H%M%S')}.mp4"),
+                             cv2.VideoWriter_fourcc(*"mp4v"), 30, (fr.shape[1], fr.shape[0]))
+    VW.write(fr)
 
 
 def grey(fr):
@@ -70,6 +92,7 @@ def one_turn(d, method, sign, S):
             time.sleep(0.005)
             continue
         last_id = id(fr)
+        rec(fr)
         cur, _ = grey(fr)
         dx, _r = shift_px(prev, cur)
         total += dx
@@ -82,7 +105,10 @@ def one_turn(d, method, sign, S):
 def main():
     S = settings()
     print(__doc__)
-    input("Drone HOVERING ~1 m, MANUAL CONTROL, phone in hand, still textured scene ahead? Enter = start (Ctrl+C = stop) ")
+    print("Drone HOVERING, MANUAL CONTROL, phone in hand, textured scene ahead. Starting in 5 s (Ctrl+C = stop)...")
+    for k in range(5, 0, -1):
+        print(f"  {k}", flush=True)
+        time.sleep(1)
     rows = []
     stamp = time.strftime("%Y%m%d_%H%M%S")
     with Drone() as d:
@@ -99,13 +125,16 @@ def main():
             print("stopped - sticks released, land by hand")
         finally:
             d.stop()
+            if VW is not None:
+                VW.release()
+                print("video saved in 3_EVIDENCE/" + time.strftime("%Y-%m-%d"))
     out_dir = os.path.join(HERE, "..", "M05_data", "results", "ladder")
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, f"control_compare_{stamp}.csv"), "w", newline="") as fh:
         w = csv.writer(fh)
         w.writerow(["method", "turn", "sign", "deg"])
         w.writerows(rows)
-    lines = [f"# Control compare {stamp} (stick {STICK}, {PULSE_S} s, HFOV {HFOV} deg ESTIMATED)", "",
+    lines = [f"# Control compare {stamp} (stick {STICK}, {PULSE_S} s, HFOV {HFOV} deg MEASURED)", "",
              "| method | turns | mean deg | SD deg | CV | min-max |", "|---|---|---|---|---|---|"]
     for m in ("OURS", "SWIPE"):
         a = [abs(r[3]) for r in rows if r[0] == m]

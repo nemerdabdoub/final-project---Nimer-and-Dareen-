@@ -39,7 +39,7 @@ import m06_follow as F
 from user_score import user_scores, body_crop, colour_feat, colour_similarity, Gallery
 import numpy as np
 
-HFOV, VIEW = 118.0, 0.60
+HFOV, VIEW = 76.1, 0.60          # 11.12: HFOV MEASURED (chessboard, fx 690 px); was 118 (spec of the raw camera, not our picture)
 TURBAN_RANGES = {"default": [((165, 110, 70), (179, 255, 255))],
                  # 26.11: measured on session 1 (tuning clip): head covering hue 168-187 (wraps to 0-7)
                  "wide": [((165, 110, 70), (179, 255, 255)), ((0, 110, 70), (7, 255, 255))],
@@ -54,7 +54,9 @@ OUT = Path(__file__).resolve().parent.parent / "3_EVIDENCE" / "twin"
 # 1,900 flight frames of 151217): DEAD ZONE - |stick| <= 0.10 gives 0 deg/s, 0.15 ~3, 0.2 ~22, 0.3 ~30, 0.4 ~38; above 0.4
 # extrapolated with the 0.2-0.4 slope (80 deg/s per unit) = ESTIMATED. The old twin assumed linear 90 deg/s, no dead zone.
 STICK_CURVE = {"linear": None,
-               "measured10": ((0.0, 0.10, 0.15, 0.20, 0.30, 0.40, 1.00), (0.0, 0.0, 3.0, 22.0, 30.0, 38.0, 86.0))}
+               "measured10": ((0.0, 0.10, 0.15, 0.20, 0.30, 0.40, 1.00), (0.0, 0.0, 3.0, 22.0, 30.0, 38.0, 86.0)),
+               # 11.12: the 10.12 degrees were computed with HFOV 82 (f 621 px); with the MEASURED f 690 px they are x 0.90
+               "measured11": ((0.0, 0.10, 0.15, 0.20, 0.30, 0.40, 1.00), (0.0, 0.0, 2.7, 19.8, 27.0, 34.2, 77.4))}
 
 
 class NeoModel:
@@ -338,7 +340,7 @@ def main():
     ap.add_argument("--labels", default="", help="hand-label folder (YOLO txt) -> count right / wrong person")
     ap.add_argument("--show", action="store_true")
     ap.add_argument("--ctl", default="ours", choices=["ours", "ours_dz", "zoneA", "zoneM", "teamB"], help="controller (10.12)")
-    ap.add_argument("--curve", default="linear", choices=list(STICK_CURVE), help="stick -> turn rate: linear (old) / measured10 (dead zone)")
+    ap.add_argument("--curve", default="linear", choices=list(STICK_CURVE), help="stick -> turn rate: linear (old) / measured10 (dead zone, HFOV 82) / measured11 (same, MEASURED f 690)")
     ap.add_argument("--dz", type=float, default=0.17, help="dead-zone edge for --ctl ours_dz")
     ap.add_argument("--veto", type=float, default=0.0, help="11.12 score veto threshold (0 = off)")
     ap.add_argument("--sweep-veto", action="store_true", help="11.12: score veto off / 0.20 / 0.25 / 0.30")
@@ -394,7 +396,7 @@ def main():
         tries = [dict(base, show=False, w_turban=w) for w in (0.5, 0.4, 0.3, 0.2)]
         tries += [dict(base, show=False, w_turban=w, gallery=True) for w in (0.5, 0.3)]
     if a.sweep_teams:                                 # 10.12: same clip, same detector/identity, only the controller changes
-        b = dict(base, show=False, curve="measured10")
+        b = dict(base, show=False, curve="measured11")
         tries = [dict(base, show=False, curve="linear", ctl="ours"),          # what the old twin believed
                  dict(b, ctl="ours"), dict(b, ctl="ours_dz"), dict(b, ctl="teamB"), dict(b, ctl="zoneA"),
                  dict(b, ctl="zoneM", zone_enter=0.30, zone_exit=0.12, zone_stick=0.20),

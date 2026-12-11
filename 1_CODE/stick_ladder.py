@@ -76,7 +76,7 @@ def pulses(rows, k):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("session", nargs="?", help="path without extension, e.g. ..\\3_EVIDENCE\\m06_tracking\\session_20261212_101500")
-    ap.add_argument("--hfov", type=float, default=82.0, help="ESTIMATED horizontal field of view of the picture (deg)")
+    ap.add_argument("--hfov", type=float, default=76.1, help="horizontal field of view of the picture (deg), MEASURED 11.12 chessboard (was 82 estimated)")
     ap.add_argument("--height", type=float, default=0.0, help="forward/side ladder (camera straight down): height above the floor in m -> m/s (0 = px/s only)")
     ap.add_argument("--latest", action="store_true", help="read the newest real session in 3_EVIDENCE/m06_tracking")
     ap.add_argument("--step", default="STICK LADDER", help='step name to read (check: "TURN SPEED TEST" of 10.12 131340)')
@@ -95,7 +95,7 @@ def main():
         raise SystemExit(f"no {STEP} rows in this session")
     sh, W = shifts(base, rows[-1][0], lad[0] - 1)
     f_px = (W / 2) / np.tan(np.radians(a.hfov / 2))
-    lines = [f"# Stick ladder {base.name} (HFOV {a.hfov:.0f} deg ESTIMATED, steady = 2nd half of each pulse)", "",
+    lines = [f"# Stick ladder {base.name} (HFOV {a.hfov:.0f} deg, 76 = MEASURED 11.12, steady = 2nd half of each pulse)", "",
              "| axis | stick | pulse s | steady px/s | deg/s (yaw) / m/s (fwd, side) | moved? | picture match |", "|---|---|---|---|---|---|---|"]
     yaw_pts, lin_pts = [], {}
     for k, ax in enumerate(("yaw", "fwd", "side")):

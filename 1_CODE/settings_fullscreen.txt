@@ -1,0 +1,29 @@
+# settings_fullscreen.txt - 11.12 (Dareen): DJI Fly in FULL SCREEN (phone sideways, 2280 x 1080). Portrait = settings.txt (unchanged).
+# NOT used by any flight script yet. Status per line: MEASURED = tested in the dorm 11.12; ESTIMATED = read by eye from a screenshot.
+# The lab code crops ROWS only -> our wrapper must also cut the columns VIDEO_LEFT..VIDEO_RIGHT (black phone edges).
+VIDEO_TOP = 0              # ESTIMATED: the picture fills the whole height
+VIDEO_BOT = 1080
+VIDEO_LEFT = 236           # ESTIMATED: 16:9 picture = 1920 x 1080 between the black edges (our wrapper, not the lab code)
+VIDEO_RIGHT = 2156
+JOYSTICK_LEFT_X = 600      # MEASURED 11.12 (--air): turn right / left worked, knob moved
+JOYSTICK_LEFT_Y = 798
+JOYSTICK_RIGHT_X = 1790    # MEASURED 11.12 (--both): both sticks at once worked in flight (turn+slide right, then left)
+JOYSTICK_RIGHT_Y = 798
+JOYSTICK_RADIUS = 205      # ESTIMATED from the ring size
+TAKEOFF_X = 440            # ESTIMATED: the take-off icon top-left; a tap opens a dark box with a big 'Take Off' circle (hold it)
+TAKEOFF_Y = 222
+LAND_X = 440               # ESTIMATED: same spot shows the Land icon in flight
+LAND_Y = 222
+TAKEOFF_HOLD_X = 1196      # MEASURED 11.12 (landing_popup_192024.mp4, 3 s, circle fit r=147): HOLD until the green ring is full
+TAKEOFF_HOLD_Y = 434
+LAND_HOLD_X = 1194         # MEASURED 11.12 (same video, 42 s, circle fit r=148): tap Land icon -> dark box -> HOLD the 'Land' circle
+LAND_HOLD_Y = 394
+LAND_CANCEL_X = 427        # during the descent a red X 'Tap to cancel landing' sits top-left (12-18 s) = 'landing started' sign
+LAND_CANCEL_Y = 214
+LAND_OK_X = 1195           # MEASURED 11.12 (21.75 s): pop-up 'Area under aircraft unsuitable for landing. Control aircraft to land
+LAND_OK_Y = 648            # in safe area' - ONLY an OK button (no 'land anyway'); landing is CANCELLED -> tap OK, move ~0.3 m, try again
+# box of that pop-up ~ x 830-1565, y 365-715 (dark, brightness ~35) -> detector: dark box + the OK line
+GIMBAL_HANDLE_X = 186      # MEASURED 11.12 (--gimbal): drag from the handle = tilt; 150 px = 15 deg (~10 px/deg); start ON the handle
+GIMBAL_HANDLE_Y = 540
+GIMBAL_PX_PER_DEG = 10     # 150 px -> 15 deg, 240 px -> 27 deg; a 28 px drag did NOTHING (dead zone ~30 px)
+# Read-only spots for later (H, distance, battery, timer): H text ~ (345-450, 935-985), battery ring ~ (1830, 63) - ESTIMATED

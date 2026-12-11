@@ -9,6 +9,11 @@ import runpy
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+GPU_PY = r"C:\Users\LOREN\venvs\gpu\Scripts\python.exe"   # 11.12: plain python = CPU = 5 FPS (delay test spoiled)
+if os.path.exists(GPU_PY) and os.path.normcase(os.path.abspath(sys.executable)) != os.path.normcase(GPU_PY):
+    import subprocess
+    print("run_with_adb: switching to the GPU python (venvs\\gpu) ...")
+    sys.exit(subprocess.call([GPU_PY, os.path.abspath(__file__)] + sys.argv[1:]))
 os.environ["PATH"] = HERE + os.pathsep + os.environ.get("PATH", "")
 os.chdir(HERE)
 sys.path.insert(0, HERE)

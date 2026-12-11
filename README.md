@@ -71,7 +71,7 @@ flowchart LR
 - 🚦 States **FOLLOWING / UNSURE / LOST** — the drone moves only when it is sure it sees the user.
 - ✂️ **Cut-off guard:** if the user's box touches the top/bottom edge (legs out of the picture), never fly forward —
   found in our logs: the box looks short, so "far" was believed while the user was close.
-- 🚨 People-close alarm (~1 m), frozen-video stop, battery stop at 30 %, automatic landing, `force_land` at any moment,
+- 🚨 People-close alarm (~1 m), frozen-video stop, no take-off below 30 % battery, automatic landing at 15 %, automatic landing, `force_land` at any moment,
   pilot always holds the phone (DJI Fly manual control).
 
 ---

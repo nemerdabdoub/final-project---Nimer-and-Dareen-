@@ -18,6 +18,9 @@ import argparse
 import os
 import time
 
+os.chdir(os.path.dirname(os.path.abspath(__file__)))  # lab code opens settings.txt from here
+os.environ["PATH"] = os.getcwd() + os.pathsep + os.environ.get("PATH", "")  # lab scrcpy.py calls plain "adb"
+
 import cv2
 import numpy as np
 
@@ -82,10 +85,14 @@ def main():
     pattern = (a.cols, a.rows)
     print(__doc__)
     views, sigs, last = [], [], 0.0
+    said_ok, last_wait = False, time.time()
     with Drone() as d:
         while True:
             fr = d.get_frame()
             if fr is None:
+                if time.time() - last_wait > 3:
+                    print("  waiting for the phone video... (phone screen ON, DJI Fly camera view open?)")
+                    last_wait = time.time()
                 cv2.waitKey(10)
                 continue
             g = cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY)
@@ -107,6 +114,9 @@ def main():
             cv2.putText(show, f"views {len(views)}/{a.target}  move the board: corners, near, far, tilted   C = calibrate  Q = quit",
                         (10, 30), 0, 0.6, (0, 255, 255), 2)
             cv2.imshow("calibrate", show)
+            if not said_ok:
+                print("  VIDEO OK - window 'calibrate' is open (check the taskbar if you can't see it)")
+                said_ok = True
             k = cv2.waitKey(1) & 0xFF
             if k in (ord("q"), 27):
                 break

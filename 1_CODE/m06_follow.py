@@ -258,7 +258,7 @@ class Controller:
     turning and overshoots. The predictor subtracts the turn still 'in the pipe' (commands of the last DELAY s x yaw rate)
     from the seen error: x_pred = x_seen - (degrees turned in the last DELAY s) / (HFOV/2)."""
 
-    def __init__(self, max_yaw, use_forward, predict=False, delay=0.5, yaw_rate=90.0, hfov=118.0, use_side=False, edge_extra=0.0,
+    def __init__(self, max_yaw, use_forward, predict=False, delay=0.5, yaw_rate=90.0, hfov=76.1, use_side=False, edge_extra=0.0,
                  kd=0.0, smooth=0.0, search_s=0.0, kd_fwd=0.0, zone=None):
         self.max_yaw, self.use_forward, self.use_side = max_yaw, use_forward, use_side
         self.kd, self.smooth, self.search_s = kd, smooth, search_s     # all 0 = the 25.11 behaviour

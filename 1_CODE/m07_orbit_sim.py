@@ -32,7 +32,7 @@ from collections import deque
 
 import numpy as np
 
-HFOV = 118.0                                   # DJI Neo camera, deg (same as sim_drone.py)
+HFOV = 76.1                                   # MEASURED 11.12 (calibrate_camera.py chessboard, fx 690 px); was 118 (raw-camera spec)
 V_MAX = 2.0                                    # m/s at full stick (forward / sideways) - replace by field numbers
 DT = 1 / 60                                    # world step, s
 CTRL_HZ = 15                                   # detector + controller rate (field: 11m ~18 FPS on battery)

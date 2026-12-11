@@ -334,7 +334,10 @@ def main():
             waited = time.perf_counter() - t_w
             if waited > 0.2:
                 events.append((round(time.perf_counter() - t0, 2), f"LAND waited {waited:.1f} s for the camera drag to finish"))
-            return drone.land()
+            r = drone.land()
+            if "LAND BY HAND" in r:                      # 11.12: DJI refused the landing 3 times -> the pilot must land
+                say("Landing refused. Land by hand now.", alert=True, beeps=3)
+            return r
         finally:
             if got:
                 touch_lock.release()

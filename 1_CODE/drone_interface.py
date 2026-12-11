@@ -20,6 +20,9 @@ WHAT CHANGED IN v5.1 (battery) AND v5
   The screen checks (Take Off circle / joysticks / pop-up) were tested on saved screenshots of your phone.
 """
 import time
+
+import cv2
+import numpy as np
 import DJIneo
 
 
@@ -202,6 +205,48 @@ class Drone:
                 return False
         return True
 
+    def modal_popup(self, frame=None):
+        """11.12: any DJI Fly text pop-up that DIMS the whole screen (portrait or full screen), e.g. 'Area under aircraft
+        unsuitable for landing ... OK' or 'Make sure landing area is safe before landing  Cancel | OK'. Returns (x, y) of
+        the OK text (the right-most button on the lowest text line) or None. Refuses pop-ups with a big WHITE button
+        ('Aircraft disconnected - Reconnect / Back to Homepage') so it never taps those.
+        Checked on 11.12: 262 saved phone screens + 2 screen recordings -> every landing pop-up found, OK within 1 px
+        of the hand measurement, 0 taps on take-off/land circles."""
+        frame = self.screen() if frame is None else frame
+        if frame is None:
+            return None
+        g = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        H, W = g.shape
+        if (g < 70).mean() < 0.80 or (g > 220).mean() > 0.015:
+            return None
+        cx0, cx1 = int(W * 0.2), int(W * 0.8)
+        band = g[:, cx0:cx1] > 170
+        rows = np.where(band.sum(1) > 3)[0]
+        rows = rows[(rows > H * 0.15) & (rows < H * 0.92)]
+        if len(rows) < 8:
+            return None
+        groups, start = [], rows[0]
+        for r0, r1 in zip(rows[:-1], rows[1:]):
+            if r1 - r0 > 12:
+                groups.append((start, r0))
+                start = r1
+        groups.append((start, rows[-1]))
+        if len(groups) < 2:
+            return None
+        y0, y1 = groups[-1]
+        cols = np.where(band[y0:y1 + 1].any(0))[0] + cx0
+        clusters, c0 = [], cols[0]
+        for a_, b_ in zip(cols[:-1], cols[1:]):
+            if b_ - a_ > 60:
+                clusters.append((c0, a_))
+                c0 = b_
+        clusters.append((c0, cols[-1]))
+        x0, x1 = clusters[-1]
+        x, y = int((x0 + x1) / 2), int((y0 + y1) / 2)
+        if abs(x - W / 2) > 0.25 * W or not (0.25 * H < y < 0.80 * H):
+            return None                       # 11.12 guard: fading frames gave taps ON THE STICKS (573,967)/(1790,950)
+        return x, y
+
     STOP_POINTS = ((420, 1500), (660, 1500), (540, 1590))     # inside the red STOP circle of the landing screen
 
     def stop_screen_visible(self, frame=None):
@@ -227,7 +272,21 @@ class Drone:
         outside = all(self._patch(frame, x, y) < 250 for x, y in self.CONFIRM_OUTSIDE)
         return inside and outside
 
-    def land(self, hold_big=3.0):
+    def land(self, hold_big=3.0, retries=2):
+        """11.12: DJI Landing Protection can REFUSE a landing ('Area under aircraft unsuitable for landing' - only OK; 3x in a
+        row in the dorm). Then the drone just keeps hovering. So: try, and if no landing started after a pop-up, try again in
+        place (no blind sliding - a wall or bed may be next to it), up to `retries` more times; then say LAND BY HAND."""
+        r = self._land_once(hold_big)
+        n = 1
+        while n <= retries and "NO LANDING STARTED" in r and "pop-up seen" in r:
+            time.sleep(1.5)
+            n += 1
+            r = f"try {n}: " + self._land_once(hold_big)
+        if "NO LANDING STARTED" in r or "did not appear" in r:
+            r += " | LANDING REFUSED - LAND BY HAND NOW"
+        return r
+
+    def _land_once(self, hold_big=3.0):
         """Landing in DJI Fly is TWO steps (seen on 7.11): 1) a short tap on the small Land button opens a confirmation screen
         with a big white Land circle; 2) press and HOLD that big circle. Then a pop-up 'Make sure landing area is safe' may
         appear: tap OK only if it does. Finally check that the red STOP screen (landing started) appeared.
@@ -253,7 +312,7 @@ class Drone:
         by = int(s.get("LAND_HOLD_Y", 1322))
         self._hold(bx, by, hold_big)                                              # step 2: hold the big Land circle
         # now watch the screen closely (every 0.15 s, up to 8 s): at 0.6 m the whole descent lasts only 1-2 seconds
-        popup_text, taps = "no pop-up seen", 0
+        popup_text, taps, last_mp = "no pop-up seen", 0, None
         saw_stop = saw_ground = False
         unreadable = False
         t_end = time.time() + 14.0   # 8.12: shiny hall floor -> DJI asks 'safe to land?' again and again
@@ -263,6 +322,24 @@ class Drone:
             if not self._screen_ok(frame):
                 unreadable = True
                 break
+            if time.time() - getattr(self, "_land_dbg_t", 0) > 0.5:          # 11.12: save the phone screen every 0.5 s while
+                self._land_dbg_t = time.time()                                # landing -> see the 'area' pop-up we did not catch
+                try:
+                    import cv2, os
+                    dd = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "3_EVIDENCE", time.strftime("%Y-%m-%d"), "land_debug")
+                    os.makedirs(dd, exist_ok=True)
+                    cv2.imwrite(os.path.join(dd, time.strftime("%H%M%S_") + f"{int(time.time() * 10) % 10}.jpg"), cv2.resize(frame, (540, 1140)))
+                except Exception:
+                    pass
+            mp = self.modal_popup(frame) if taps < 4 else None
+            same = mp is not None and last_mp is not None and abs(mp[0] - last_mp[0]) < 25 and abs(mp[1] - last_mp[1]) < 25
+            last_mp = mp
+            if same:                                       # 11.12: dimmed pop-up seen 2 frames in a row at one spot -> tap OK
+                last_mp = None
+                self._hold(mp[0], mp[1], 0.2)
+                taps += 1
+                popup_text = f"pop-up seen, tapped OK x{taps} at {mp}"
+                continue
             if taps < 4 and self.popup_visible(frame):
                 ok = (s.get("LAND_OK_X"), s.get("LAND_OK_Y"))
                 if ok[0] is None or ok[1] is None:

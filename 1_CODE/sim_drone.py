@@ -24,7 +24,7 @@ from collections import deque
 
 import cv2
 
-HFOV = 118.0                                    # DJI Neo camera, degrees (spec, approx.)
+HFOV = 76.1                                    # MEASURED 11.12 (calibrate_camera.py chessboard, fx 690 px); was 118 (raw-camera spec)
 VIEW = 0.60                                     # simulated view = 60% of the recorded width
 
 

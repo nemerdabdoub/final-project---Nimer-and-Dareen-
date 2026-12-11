@@ -47,7 +47,7 @@ def main():
     ap.add_argument("--stick", type=float, default=0.20, help="yaw stick the drone uses to follow (zone stick)")
     ap.add_argument("--enter", type=float, default=0.30, help="zone line: |x error| where turning starts (0..1)")
     ap.add_argument("--delay", type=float, default=0.46, help="loop delay, s (10.12 raw video: median 0.46)")
-    ap.add_argument("--hfov", type=float, default=82.0, help="horizontal field of view of the picture, deg (ESTIMATED)")
+    ap.add_argument("--hfov", type=float, default=76.1, help="horizontal field of view of the picture, deg (MEASURED 11.12 chessboard; was 82 estimated)")
     ap.add_argument("--fwd-stick", type=float, default=0.25, help="forward stick limit (session --max-fwd)")
     ap.add_argument("--curve", default="", help="curve json (default: newest from the stick ladder)")
     a = ap.parse_args()
@@ -58,7 +58,7 @@ def main():
     dists = [2, 3, 4, 5, 7, 10]
     lines = [f"# Operating envelope - fastest user the drone keeps in view", "",
              f"Turn curve: {src}. Stick {a.stick:.2f} -> {rate:.1f} deg/s. Zone line {a.enter:.2f} -> margin {margin:.1f} deg "
-             f"to the edge. Delay {a.delay:.2f} s. HFOV {a.hfov:.0f} deg (ESTIMATED).", "",
+             f"to the edge. Delay {a.delay:.2f} s. HFOV {a.hfov:.0f} deg (76 = MEASURED 11.12).", "",
              "| distance m | turn limit m/s | delay limit m/s | max speed ACROSS m/s | " + " | ".join(WALK) + " |",
              "|---|---|---|---|" + "---|" * len(WALK)]
     v_rows = []
