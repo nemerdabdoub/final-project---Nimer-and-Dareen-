@@ -35,12 +35,12 @@ def _drag(dy, ms=1500):
     time.sleep(0.3)
 
 
-def tilt_by(deg):
-    """move the camera deg degrees (+ up, - down), relative"""
+def tilt_by(deg, ms=1500):
+    """move the camera deg degrees (+ up, - down), relative. ms = duration of one drag (10.12: 700 for follow nudges)"""
     px = -deg * PX_PER_DEG
     while abs(px) > 1:
         step = max(-MAX_DRAG, min(MAX_DRAG, px))
-        _drag(step)
+        _drag(step, ms)
         px -= step
 
 

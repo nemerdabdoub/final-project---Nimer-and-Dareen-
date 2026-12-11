@@ -57,6 +57,33 @@ def main():
         print(f"picture change: tilted down {d_down:.1f}, back {d_back:.1f} (still picture noise ~{noise:.1f})")
         print(f"G2 camera tilt: {'PASS' if moved else 'CHECK BY EYE - the picture hardly changed (see the 3 saved pictures)'}")
         print("G1 frozen-picture stop: not tested live today (needs a cable pull); offline 17/17 on 7.12")
+        # 10.12 G3: camera-follow calibration - does a FAST drag (0.7 s) tilt as much as the slow one (1.5 s)? and the
+        # vertical field of view, measured from how far the picture shifts for a known 10 deg tilt (pinhole)
+        import json
+        import gimbal_follow as GFm
+        res = {}
+        for name, ms in (("slow", GFm.SLOW_MS), ("fast", GFm.FAST_MS)):
+            p0 = grab(drone)
+            gimbal.tilt_by(-10, ms=ms)
+            time.sleep(2.0)
+            p1 = grab(drone)
+            gimbal.tilt_by(10, ms=ms)
+            time.sleep(2.0)
+            if p0 is None or p1 is None:
+                print(f"G3 {name}: NO PICTURE")
+                return
+            dy, resp = GFm.picture_shift(p0, p1)
+            res[name] = (abs(dy), resp)
+            print(f"G3 {name} drag ({ms} ms) 10 deg down: picture shift {dy:+.0f} px (match {resp:.2f})")
+        H_ = p0.shape[0]
+        ok_match = min(res["slow"][1], res["fast"][1]) >= 0.05 and res["slow"][0] > 5
+        ratio = res["fast"][0] / max(1e-6, res["slow"][0])
+        vfov = GFm.vfov_from_shift(res["slow"][0], H_, 10) if ok_match else None
+        fast_ok = bool(ok_match and 0.85 <= ratio <= 1.15)
+        json.dump({"date": time.strftime("%Y-%m-%d %H:%M"), "slow_px": res["slow"][0], "fast_px": res["fast"][0],
+                   "ratio": ratio, "vfov_deg": vfov, "fast_ok": fast_ok, "H": H_}, open(GFm.CALIB, "w"), indent=1)
+        print(f"G3 camera follow calibration: fast/slow = {ratio:.2f} -> {'FAST DRAG OK' if fast_ok else 'use the SLOW drag'}"
+              + (f", vertical field of view {vfov:.0f} deg (measured)" if vfov else ", not trustworthy (point at a busy, still scene)"))
     finally:
         try:
             drone.stop()

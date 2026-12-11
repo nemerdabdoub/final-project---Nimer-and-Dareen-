@@ -1,0 +1,147 @@
+"""
+test_set.py - 11.12 (Dareen): THE LOCKED TEST SET in ONE place (2_MILESTONES/TEST_SET_LOCKED_11.12.md).
+Per test: menu line, pilot screen line, user line, timed voice cues, seconds, which session step it uses, extra flags.
+TEST_SET.bat, the laptop screen and the voice ALL read this file -> they can never say different things again.
+
+    python test_set.py --check        T0 part: are the words consistent? (cues inside the test, counts match the menu line)
+    python test_set.py --list         the menu lines
+    python test_set.py --run A3       fly test A3 (builds the session.py command from here; flags = CURRENT BEST below)
+    python test_set.py --run A3 --dry print the command only
+
+Tests are LOCKED (words, seconds, PASS numbers); the CODE is not. A fix is tested by flying the same test with the fix
+ON and OFF (--extra "...") and comparing. Change a test only through the change log in the .md file.
+"""
+import argparse
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PY = sys.executable
+
+# CURRENT BEST configuration for every test from above (menu 4 of FIELD_TODAY.bat, 10.12). Changes only after an A/B (D1-D4).
+CLIMB = "--stand --climb-confirm --climb-stick 0.5 --climb-first 0.5 --climb-target 300 --climb-stop-cm 340 --climb-max 14"
+BEST = (f"--auto --model yolo11m.pt {CLIMB} --above-tilt -90 --voice --simple --lock-under --no-enrol "
+        "--overhead --turban-steer --turban-send")
+OPEN_DECISIONS = {"D1 turban first": "--turban-first 60", "D2 camera steep": "--above-tilt -60"}   # add with --extra for the B run
+
+# id: (menu line, session step used, seconds, pilot screen, user line, cues [(s, words)], extra flags)
+TESTS = {
+    "A1": ("A1 ABOVE STAND 60 s", "STAND ABOVE", 60,
+           "A1 STAND: drone ~3 m above the user, camera down. Phone in hand. Esc = stop.",
+           "Stand still under the drone, one minute.",
+           [(0, "Test A 1. Stand still under the drone, one minute."), (30, "Half way. Keep still."), (55, "Done in five.")],
+           "--hover-only"),
+    "A2": ("A2 ABOVE STEPS: 3 away, 3 right, 3 left", "STEP ABOVE", 98,
+           "A2 STEPS: drone follows each step and stops. Phone in hand. Esc = stop.",
+           "On each voice: ONE step (away x3, right x3, left x3), then stand still.",
+           [(0, "Test A 2. Stand still."),
+            (8, "One step AWAY. Stand still."), (18, "One more step AWAY."), (28, "One more step AWAY."),
+            (38, "One step RIGHT. Stand still."), (48, "One more step RIGHT."), (58, "One more step RIGHT."),
+            (68, "One step LEFT. Stand still."), (78, "One more step LEFT."), (88, "One more step LEFT."), (96, "Done.")],
+           ""),
+    "A3": ("A3 ABOVE WALK 60 s: slow, then normal", "STEP ABOVE", 60,
+           "A3 WALK: 30 s slow, then 30 s normal speed. Drone follows by sliding. Esc = stop.",
+           "Walk when the voice says: first SLOW, then NORMAL speed.",
+           [(0, "Test A 3. SLOW walk away."), (8, "Stop."), (11, "SLOW walk back."), (17, "Stop."),
+            (20, "SLOW curve to your left."), (28, "Stop."), (30, "Now NORMAL speed. Walk away."), (37, "Stop."),
+            (40, "Normal speed, walk back."), (47, "Stop."), (50, "Normal curve to your right."), (58, "Stop.")],
+           ""),
+    "A4": ("A4 ABOVE OUT AND BACK: left, then right", "STEP ABOVE", 60,
+           "A4 OUT AND BACK: drone must find the user again BY ITSELF. Esc = stop.",
+           "Walk out of the picture when asked, WAIT (do not come back until the voice says so).",
+           [(0, "Test A 4. Stand still."), (5, "Walk out of the picture to your LEFT."), (12, "Stop and wait."),
+            (20, "Come back under the drone."), (30, "Walk out to your RIGHT."), (37, "Stop and wait."),
+            (45, "Come back."), (58, "Done.")],
+           ""),
+    "A5": ("A5 ABOVE CROSSING x3 (helper needed)", "STEP ABOVE", 60,
+           "A5 CROSSING: helper ready at the side. 0 wrong person. Esc = stop.",
+           "User: stand still. Helper: walk past when the voice says.",
+           [(0, "Test A 5. User, stand still."), (8, "Helper, walk past the user, BESIDE."),
+            (24, "Helper, walk past IN FRONT of the user."), (40, "Helper, walk past again. Red top if you have one."),
+            (56, "Done.")],
+           ""),
+    "A6": ("A6 ABOVE FREE WALK 60 s", "STEP ABOVE", 60,
+           "A6 FREE WALK: user walks freely in the open area. Esc = stop.",
+           "Walk however you like: turns, stops, speed changes. Stay in the open area.",
+           [(0, "Test A 6. Walk however you like."), (30, "Half way."), (55, "Done in five."), (59, "Stop.")],
+           ""),
+}
+
+COUNT_WORDS = ("away", "right", "left", "out")
+
+
+def check():
+    """returns a list of problems (empty = OK)"""
+    bad = []
+    steps = set(re.findall(r'^\s+\("([A-Z ]+)", "[A-Z]+", \d+,', open(os.path.join(HERE, "session.py"), encoding="utf-8").read(), re.M))
+    for tid, (menu, base, sec, pilot, user, cues, extra) in TESTS.items():
+        if base not in steps:
+            bad.append(f"{tid}: session step '{base}' does not exist in session.py")
+        if not pilot.startswith(tid):
+            bad.append(f"{tid}: pilot line must start with '{tid}'")
+        if [c[0] for c in cues] != sorted(c[0] for c in cues):
+            bad.append(f"{tid}: cues not in time order")
+        late = [c for c in cues if not 0 <= c[0] < sec]
+        if late:
+            bad.append(f"{tid}: cue after the end of the {sec} s test: {late}")
+        if not cues or cues[0][0] != 0:
+            bad.append(f"{tid}: first cue must be at 0 s")
+        m = re.search(r"(\d) away, (\d) right, (\d) left", menu)
+        if m:                                       # e.g. A2: 3 away, 3 right, 3 left must match the cues
+            text = " ".join(c[1].lower() for c in cues)
+            for w, n in zip(("away", "right", "left"), map(int, m.groups())):
+                k = len(re.findall(rf"\bstep {w}\b", text))
+                if k != n:
+                    bad.append(f"{tid}: menu says {n} x {w}, cues say {k}")
+        if "left, then right" in menu:
+            text = " ".join(c[1].lower() for c in cues)
+            if not (text.index("left") < text.index("right")):
+                bad.append(f"{tid}: menu says left then right, cues disagree")
+        if "slow, then normal" in menu:
+            text = " ".join(c[1].lower() for c in cues)
+            if not ("slow" in text and "normal" in text and text.index("slow") < text.index("normal")):
+                bad.append(f"{tid}: menu says slow then normal, cues disagree")
+    return bad
+
+
+def command(tid, extra=""):
+    menu, base, sec, pilot, user, cues, flags = TESTS[tid]
+    return f'"{PY}" run_with_adb.py session.py {BEST} {flags} --only "{base}" --test {tid} {extra}'.replace("  ", " ")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--check", action="store_true")
+    ap.add_argument("--list", action="store_true")
+    ap.add_argument("--run")
+    ap.add_argument("--extra", default="", help='extra flags for an A/B run, e.g. "--turban-first 60"')
+    ap.add_argument("--dry", action="store_true")
+    a = ap.parse_args()
+    if a.list:
+        for tid, t in TESTS.items():
+            print(f"  {tid}  {t[0]}")
+    if a.check:
+        bad = check()
+        print("test_set check:", "OK" if not bad else "PROBLEMS")
+        for b in bad:
+            print("  -", b)
+        if bad:
+            sys.exit(1)
+    if a.run:
+        tid = a.run.upper()
+        if tid not in TESTS:
+            sys.exit(f"unknown test {tid}; tests: {', '.join(TESTS)}")
+        bad = check()
+        if bad:
+            sys.exit("test_set check failed - fix the words first:\n  " + "\n  ".join(bad))
+        cmd = command(tid, a.extra)
+        print(cmd)
+        if not a.dry:
+            os.chdir(HERE)
+            sys.exit(subprocess.call(cmd, shell=True))
+
+
+if __name__ == "__main__":
+    main()

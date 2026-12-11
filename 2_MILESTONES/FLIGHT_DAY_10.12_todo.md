@@ -27,6 +27,19 @@ sometimes 3) → recharge between flights.
 
 If a test fails badly (e.g. 3 never finds Nimer), do not repeat it 3×: note it, go to the next one, we fix it after the flights.
 
+### New fixes (10.12 morning) – checked ON THE WAY, no extra flights
+Code fixed and tested on the computer (21/21 direction checks, simulator runs to landing), **not flown yet**. Watch for these during the tests above:
+| Fix | In test | Watch (pilot / side video) | PASS = | If it goes wrong |
+|---|---|---|---|---|
+| F1 turban steering really moves the drone (from above, YOLO lost him but the turban is seen) | 2, 3, 4, 8 | when the screen shows UNSURE/LOST from above, does the drone **slide slowly toward the user**? | slides toward him (log `steer = turban` + side video shows it moving) | slides AWAY / toward something red → **Esc**, tell Claude, fly the rest without it |
+| F2 voice "Come back under me" never silent | 2, 3, 4, 8 | when the drone cannot see the user from above for > 2 s | the voice comes (every 6 s) – no 10 s of silent hovering | silence > 5 s while lost → note the time |
+| F3 lock under | 3, 4 | first 10 s of the test, user right under the drone | log "LOCK UNDER" + following starts fast | locks nobody → note it |
+| F4 check A (2 people under) | 2 | Dareen next to Nimer for 5 s | voice "Only the user under me" + then locks **Nimer** | locks Dareen → note it (0 wrong person is the rule) |
+| F5 keep the user between tests | any 2-test run (2, 6) | second test starts | log "KEEP LOCK" + no LOST at the start | LOST at the start → note it |
+| F6 new numbers in menu 6 | every flight | menu 6 after landing | following %, losses, recovery s, longest s, id changes per test | missing → tell Claude |
+
+To make F1 happen for sure in test 3: after the steps, Nimer takes **one big step out** so only his head/turban is at the picture edge, and stands still 5 s.
+
 ## PART 2 – one person (after)
 Dareen = user **and** pilot (phone in hand, as on 9.12).
 | # | Menu | What to do | We should see | Time |

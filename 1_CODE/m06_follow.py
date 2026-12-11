@@ -46,7 +46,7 @@ SWITCH_FRAMES = 3       # (old rule, --old-switch) turban on another ID this man
 SWITCH_SECONDS = 1.0    # the other person must look like the user for 1 s in a row ...
 KEEP_MIN = 0.30         # ... AND our current user must look unlike the user (smoothed score < 0.30) or be out of view ...
 SWITCH_MARGIN = 0.30    # ... AND the other must score clearly higher (by 0.30). Never switch while she is visible and scoring.
-LOW_BATTERY = 30        # drone battery % (read from the DJI Fly ring): at or below -> stop following, hover, "LAND NOW"
+LOW_BATTERY = 15        # drone battery % (DJI Fly ring): at or below -> test ends, auto landing. 11.12 measured: landing <= 16 s, drain 5.9 %/min (max 6.9) = ~2 % to land; reading steps 1-2 %; DJI critical landing ~10 % (LED, est.) stays underneath
 HEAD_DEFAULT = 0.20     # head area = top 20% of the box (anatomy: head ~1/8 of the body + turban); M05 used 35%
 START_FRAMES = 2        # turban on the same ID this many frames in a row -> first lock
 LOST_AFTER = 2.0        # s without the user -> LOST
@@ -57,6 +57,8 @@ MAX_NO_TURBAN = 10.0    # s of tracking without seeing the turban -> UNSURE (nee
 # appears where she was (centre within RELOCK_DIST of her last box width, similar height) -> it is her, take the new ID.
 # A stranger who was already tracked nearby is never taken this way (not a new ID).
 RELOCK_S = 1.0
+VETO_SCORE = 0.25      # 11.12 SCORE VETO: locked box looks unlike her (smoothed turban+clothes score < 0.25) ...
+VETO_S = 1.0           # ... for 1 s with no turban seen -> drop the lock (10.12 135835: tracker number moved to a bystander, 5 s)
 RELOCK_DIST = 0.75
 RELOCK_H = 0.5          # new box height within +-50% of her last box height
 # controller
@@ -64,6 +66,7 @@ X_DEAD = 0.15           # |x error| below this -> no yaw
 K_YAW = 0.6             # yaw stick per unit x error (x error -1..1)
 TARGET_H = 0.45         # wanted user height / frame height (~3-4 m away)
 H_DEAD = 0.08
+CUT_EDGE = 0.01        # 11.12: box within 1 % of the top/bottom edge = cut off -> no forward push (see step())
 K_FWD = 1.0
 MAX_FWD = 0.15
 K_SIDE = 0.4            # SIDE mode: sideways stick per unit x error
@@ -128,7 +131,8 @@ class FrozenWatch:
 class Follower:
     """Sticky-ID user choice + safety state. Feed it boxes, ids and the turban pick of one frame."""
 
-    def __init__(self, guarded=True, relock=True):
+    def __init__(self, guarded=True, relock=True, veto=None):
+        self.veto, self.low_since, self.vetoes = veto, None, 0   # 11.12 score veto (None = off, as before)
         self.user_id, self.cand, self.cand_n, self.cand_since = None, None, 0, None
         self.last_seen = self.last_turban = None
         self.switches = self.blocked = self.relocks = 0
@@ -153,7 +157,8 @@ class Follower:
                 best, bd = tid, d
         return best
 
-    def update(self, t, boxes, ids, colour_box, scores=None):
+    def update(self, t, boxes, ids, colour_box, scores=None, mixed=False):
+        """mixed=True: scores are turban+clothes (only then the score veto may act; turban-only is 0 from behind)"""
         if scores is not None:
             for tid, sc in zip(ids, scores):
                 if tid is not None:
@@ -202,6 +207,17 @@ class Follower:
         if self.user_id is not None:
             self.aliases.add(self.user_id)
         box = boxes[ids.index(self.user_id)] if self.user_id is not None and self.user_id in ids else None
+        if box is not None and self.veto is not None and mixed:        # 11.12 SCORE VETO: the tracker keeps a NUMBER by
+            low = self.ema.get(self.user_id, 1.0) < self.veto          # position; when that box stops looking like her
+            fresh = self.last_turban is not None and t - self.last_turban < VETO_S   # (no turban, unlike clothes) -> drop it
+            if low and not fresh:
+                self.low_since = t if self.low_since is None else self.low_since
+                if t - self.low_since >= VETO_S:
+                    self.vetoes += 1
+                    self.user_id, self.aliases, self.low_since = None, set(), None
+                    return None, "UNSURE"                          # last_seen stays -> LOST after LOST_AFTER -> search
+            else:
+                self.low_since = None
         if box is not None:
             self.last_seen, self.last_box = t, box
             others = sum(1 for tid in ids if tid != self.user_id)
@@ -215,6 +231,27 @@ class Follower:
         return None, "UNSURE"
 
 
+# 10.12 MEASURED yaw stick -> turn rate of the real Neo through the DJI Fly virtual joystick (turn speed test 131340 + 1,900
+# frames of flight 151217): DEAD ZONE |stick| <= 0.10 -> 0 deg/s; 0.15 ~3; 0.2 ~22; 0.3 ~30; 0.4 ~38; above 0.4 ESTIMATED.
+# Replace with the STICK LADDER result (stick_ladder.py) when flown.
+STICK_CURVE = ((0.0, 0.10, 0.15, 0.20, 0.30, 0.40, 1.00), (0.0, 0.0, 3.0, 22.0, 30.0, 38.0, 86.0))
+
+
+def stick_dps(y):
+    """deg/s the drone really turns for yaw stick y (measured curve, sign kept)"""
+    return float(np.sign(y) * np.interp(abs(y), *STICK_CURVE))
+
+
+def parse_zone(txt):
+    """'enter,exit,stick' -> (0.30, 0.12, 0.20); '' -> None (= P control as before)"""
+    if not txt:
+        return None
+    e, x, st = (float(v) for v in txt.split(","))
+    if not (0 < x < e < 1 and 0 < st <= 0.5):
+        raise ValueError(f"--zone {txt}: need 0 < exit < enter < 1 and 0 < stick <= 0.5")
+    return e, x, st
+
+
 class Controller:
     """P controller with dead band, max and rate limit. --predict adds a SMITH PREDICTOR for the loop delay (25.11):
     the picture we steer on is ~0.5 s old, so turns already commanded are not visible yet -> without it the drone keeps
@@ -222,13 +259,14 @@ class Controller:
     from the seen error: x_pred = x_seen - (degrees turned in the last DELAY s) / (HFOV/2)."""
 
     def __init__(self, max_yaw, use_forward, predict=False, delay=0.5, yaw_rate=90.0, hfov=118.0, use_side=False, edge_extra=0.0,
-                 kd=0.0, smooth=0.0, search_s=0.0, kd_fwd=0.0):
+                 kd=0.0, smooth=0.0, search_s=0.0, kd_fwd=0.0, zone=None):
         self.max_yaw, self.use_forward, self.use_side = max_yaw, use_forward, use_side
         self.kd, self.smooth, self.search_s = kd, smooth, search_s     # all 0 = the 25.11 behaviour
         self.kd_fwd = kd_fwd                            # PD on DISTANCE (7.12, off): D on how fast her size changes
         self.target_h = TARGET_H                        # wanted box height; Gabi's ladder sets it from the first 2 s (hold start distance)
         self.h_f = self.h_prev = None                   # smoothed box height (steps make the height jump) and the previous one
         self.dh = 0.0
+        self.cut, self.cut_blocked = False, 0           # 11.12 cut-off guard state (for logs / tests)
         self.th_prev = None
         self.x_f = self.x_prev = self.t_prev = None     # smoothed position, previous one (for D), its time
         self.dx = 0.0                                   # smoothed speed of the off-centre error (per s)
@@ -241,6 +279,14 @@ class Controller:
         self.hist = []                                  # (time, yaw sent)
         self.t_last = None
         self.last_x = 0.0                               # last seen off-centre error (for the search turn)
+        # 10.12 ZONE control (idea from Team A, Technion; sizes ours): turn at ONE stick that is above the measured dead zone
+        # while she is outside the middle zone, keep turning until she is well inside (exit < enter = hysteresis, no flicker),
+        # else 0. Why: a P controller sends small sticks for small errors and the Neo ignores sticks below ~0.15 -> it never
+        # finishes the turn. Size: margin to the edge > turn rate x delay (22 deg/s x 0.46 s = 10 deg = ~12 % of the picture).
+        self.zone, self.zone_on = zone, 0
+        self.search_yaw = zone[2] if zone else SEARCH_YAW   # zone: search at a stick that really turns (0.15 ~ 3 deg/s only)
+        if zone and search_s > 0:                       # 10.12: ONE full turn at the REAL speed (0.20 ~ 22 deg/s -> ~16 s), not
+            self.search_s = min(search_s, 360.0 / max(1.0, stick_dps(zone[2])))   # 27 s (= ~1.7 turns: the spinning seen 10.12)
 
     def _in_pipe(self, now):
         """degrees the drone has been commanded to turn in the last `delay` seconds (not yet seen in the picture)"""
@@ -248,11 +294,15 @@ class Controller:
         deg, prev = 0.0, None
         for t, y in self.hist:
             if prev is not None and now - t <= self.delay:
-                deg += prev[1] * self.yaw_rate * (t - prev[0])
+                deg += self._dps(prev[1]) * (t - prev[0])
             prev = (t, y)
         if prev is not None:
-            deg += prev[1] * self.yaw_rate * max(0.0, now - prev[0])
+            deg += self._dps(prev[1]) * max(0.0, now - prev[0])
         return deg
+
+    def _dps(self, y):
+        """turn rate for the predictor: zone mode = measured curve (dead zone); else the old linear guess (unchanged)"""
+        return stick_dps(y) if self.zone else y * self.yaw_rate
 
     def step(self, box, state, W, H, now=None):
         now = time.perf_counter() if now is None else now     # the twin passes its video time (it runs slower/faster than real time)
@@ -270,7 +320,16 @@ class Controller:
             self.lost_t, self.search_ended, self.seen = None, False, True
             if self.predict:
                 x_err -= self._in_pipe(now) / (self.hfov / 2)
-            if abs(x_err) > X_DEAD:
+            if self.zone:                               # 10.12 ZONE control (turning only; side/forward unchanged)
+                enter, exit_, stick = self.zone
+                if self.zone_on == 0 and abs(x_err) > enter:
+                    self.zone_on = 1 if x_err > 0 else -1
+                elif self.zone_on != 0 and (abs(x_err) < exit_ or np.sign(x_err) != self.zone_on):
+                    self.zone_on = 0
+                want_yaw = self.zone_on * stick
+                if self.use_side and abs(x_err) > X_DEAD:
+                    want_side = clip(K_SIDE * x_err, MAX_SIDE)
+            elif abs(x_err) > X_DEAD:
                 if self.use_side:                   # SIDE mode: slide with her, turn only half as much
                     want_side = clip(K_SIDE * x_err, MAX_SIDE)
                     want_yaw = clip(0.5 * K_YAW * x_err, self.max_yaw)
@@ -288,7 +347,16 @@ class Controller:
                 self.h_prev, self.th_prev = h_err, now
             if self.use_forward and abs(h_err) > H_DEAD:
                 want_fwd = clip(K_FWD * h_err + self.kd_fwd * self.dh, MAX_FWD)
+            # 11.12 CUT-OFF GUARD (measured): box touching the top/bottom edge = legs or head outside the picture, so the
+            # box looks SHORTER than the person -> 'she is far' -> forward toward a user who is already close (8.12 hall:
+            # 190 frames, fwd +0.05..+0.16). Then never push forward; backing off stays as computed (a cut box is at
+            # least that tall, so 'too close' is still true). 17 % of level FOLLOWING frames were cut.
+            self.cut = y1 <= CUT_EDGE * H or y2 >= (1 - CUT_EDGE) * H
+            if self.cut and want_fwd > 0:
+                want_fwd = 0.0
+                self.cut_blocked += 1
         if state != "FOLLOWING":
+            self.zone_on = 0
             self.x_f = self.x_prev = None
             self.dx = 0.0
             self.h_f = self.h_prev = None
@@ -301,12 +369,15 @@ class Controller:
             self.search_ended = True                # one full turn, not found -> hover
         if (state == "UNSURE" and abs(self.last_x) > X_DEAD) or searching:   # search: turn slowly toward where she left
             self.fwd = self.side = 0.0
-            self.yaw = SEARCH_YAW * (1 if self.last_x >= 0 else -1)
+            self.yaw = self.search_yaw * (1 if self.last_x >= 0 else -1)
         elif state != "FOLLOWING":                  # LOST / low battery: hover at once, no rate limit
             self.yaw = self.fwd = self.side = 0.0
         else:
             self.side += clip(want_side - self.side, RATE)
-            self.yaw += clip(want_yaw - self.yaw, RATE)
+            if self.zone:                               # zone: jump straight to the stick (ramping through the dead zone = lost time)
+                self.yaw = want_yaw
+            else:
+                self.yaw += clip(want_yaw - self.yaw, RATE)
             self.fwd += clip(want_fwd - self.fwd, RATE)
         self.hist.append((now, self.yaw))
         return round(self.yaw, 3), round(self.fwd, 3)
@@ -355,9 +426,11 @@ def main():
     ap.add_argument("--seconds", type=float, default=0, help="stop after N s (0 = until Esc / end)")
     ap.add_argument("--colour", action="store_true", help="user score = turban + clothes colour (enrol with E)")
     ap.add_argument("--w-turban", type=float, default=0.5, help="weight of the turban in the user score, rest = clothes (7.12; 0.5 = until now)")
+    ap.add_argument("--zone", default="", help='10.12 ZONE control for turning: "enter,exit,stick", e.g. "0.30,0.12,0.20"')
     ap.add_argument("--predict", action="store_true", help="Smith predictor for the ~0.5 s loop delay (test in the simulator first)")
     ap.add_argument("--delay", type=float, default=0.5, help="loop delay for --predict (s; 25.11 field: ~0.5)")
     ap.add_argument("--yaw-rate", type=float, default=90.0, help="deg/s at full yaw stick for --predict (to be measured, B3b)")
+    ap.add_argument("--veto", type=float, default=0.0, help="11.12 score veto: drop the lock when the locked box scores < this for 1 s (0 = off; try 0.25)")
     ap.add_argument("--old-switch", action="store_true", help="old sticky rule (3 turban frames) instead of the guarded switch")
     ap.add_argument("--head", type=float, default=HEAD_DEFAULT, help="head area for the turban (0.20 default; M05 used 0.35)")
     a = ap.parse_args()
@@ -369,8 +442,8 @@ def main():
     model = m05.load_model(a.model)
     m05.HEAD_PART = a.head                                     # used by the hybrid pick and the user score
     m05.TURBAN_HSV = m05.TURBAN_HSV_FLIGHT                     # 7.12: indoor turban colour too
-    fol, ctl = Follower(guarded=not a.old_switch), Controller(a.max_yaw, a.forward, a.predict, a.delay, a.yaw_rate, use_side=a.side, edge_extra=a.edge_extra,
-                                                              kd=a.kd, smooth=a.smooth, search_s=SEARCH_FULL_S if a.search_lost else 0.0)
+    fol, ctl = Follower(guarded=not a.old_switch, veto=a.veto or None), Controller(a.max_yaw, a.forward, a.predict, a.delay, a.yaw_rate, use_side=a.side, edge_extra=a.edge_extra,
+                                                              kd=a.kd, smooth=a.smooth, search_s=SEARCH_FULL_S if a.search_lost else 0.0, zone=parse_zone(a.zone))
     OUT.mkdir(parents=True, exist_ok=True)
     name = ((Path(a.video).stem if a.video else time.strftime("live_%Y%m%d_%H%M%S")) + ("_colour" if a.colour else "")
             + ("_old" if a.old_switch else "") + ("_pred" if a.predict else "") + (f"_head{int(a.head * 100)}" if a.head != HEAD_DEFAULT else ""))
@@ -460,7 +533,7 @@ def main():
                               for ts, b in zip(scores, boxes)]               # 7.12 weighted mix (0.5 = until now)
                     k = max(range(len(boxes)), key=lambda j: scores[j]) if boxes else None
                     colour_box = boxes[k] if k is not None and scores[k] >= COMBO_MIN else None
-            box, state = fol.update(t, boxes, ids, colour_box, scores)
+            box, state = fol.update(t, boxes, ids, colour_box, scores, mixed=a.colour and template is not None)
             if real and n % 30 == 0:                          # ~once a second: drone battery + landed? (screen reads, ms)
                 try:
                     pb = drone.battery_percent()

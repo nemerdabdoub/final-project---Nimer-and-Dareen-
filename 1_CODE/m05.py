@@ -163,6 +163,139 @@ def turban_blob(bgr, min_a=0.003, max_a=0.15, min_fill=0.3):
     return [x, y, x + w, y + h]
 
 
+def turban_blobs(bgr, min_a=0.003, max_a=0.15, min_fill=0.3):
+    """11.12: ALL turban-sized patches (same limits as turban_blob), biggest first, as (box, area_fraction).
+    Used by turban_first(): two such patches = we cannot tell which one is the user -> do not steer."""
+    mk = turban_mask(bgr)
+    n, _, st, _ = cv2.connectedComponentsWithStats(mk)
+    out = []
+    for i in range(1, n):
+        x, y, w, h, area = (int(v) for v in st[i])
+        if min_a <= area / mk.size <= max_a and area / max(1, w * h) >= min_fill:
+            out.append(([x, y, x + w, y + h], area / mk.size))
+    return sorted(out, key=lambda b: -b[1])
+
+
+TF_JUMP0, TF_JUMP_PER_S, TF_JUMP_MAX = 0.15, 0.25, 0.4   # position gate: fraction of picture width (+ per second since last)
+TF_SIZE = 3.0                                             # size gate: patch area within x1/3 .. x3 of the last known turban
+
+
+def merge_patches(blobs, gap=0.5):
+    """11.12: pieces of ONE head -> one patch. The turban breaks at its folds and Nimer's red-white scarf gives 2 stripes
+    (seen by eye on Dareen's labelled frames). Patches whose boxes are closer than gap x the bigger patch size are merged."""
+    groups = [[list(b), a] for b, a in blobs]
+    merged = True
+    while merged:
+        merged = False
+        for i in range(len(groups)):
+            for j in range(i + 1, len(groups)):
+                (b1, a1), (b2, a2) = groups[i], groups[j]
+                g = gap * max(b1[2] - b1[0], b1[3] - b1[1], b2[2] - b2[0], b2[3] - b2[1])
+                dx = max(0, max(b1[0], b2[0]) - min(b1[2], b2[2]))
+                dy = max(0, max(b1[1], b2[1]) - min(b1[3], b2[3]))
+                if dx <= g and dy <= g:
+                    groups[i] = [[min(b1[0], b2[0]), min(b1[1], b2[1]), max(b1[2], b2[2]), max(b1[3], b2[3])], a1 + a2]
+                    del groups[j]
+                    merged = True
+                    break
+            if merged:
+                break
+    return sorted(groups, key=lambda b: -b[1])
+
+
+TF_CLEAR = 0.5   # two near patches: take the nearer one only if it is clearly nearer (distance <= 0.5 x the other's)
+
+
+def tf_update(last, cx, cy, t, area=None):
+    """11.12: new 'last confirmed position' for turban_first, with a smoothed walking speed (picture widths per second)
+    so the gate can be centred on where the user WILL be (Dareen: the user is the patch nearest the predicted spot).
+    Same idea as Team A (Technion): candidates scored by distance to the Kalman-predicted spot."""
+    vx = vy = 0.0
+    if last is not None and t - last["t"] > 0.05:
+        dt = t - last["t"]
+        vx = 0.5 * last.get("vx", 0.0) + 0.5 * (cx - last["cx"]) / dt
+        vy = 0.5 * last.get("vy", 0.0) + 0.5 * (cy - last["cy"]) / dt
+    elif last is not None:
+        vx, vy = last.get("vx", 0.0), last.get("vy", 0.0)
+    return dict(cx=cx, cy=cy, t=t, vx=vx, vy=vy,
+                area=area if area is not None else (last or {}).get("area"))
+
+
+def turban_first(bgr, last, t):
+    """11.12 (Dareen, from above): YOLO is often blind straight from above, but the turban patch is still there.
+    Steer on the patch for LONGER than the old 10 s, but only when it is SAFE:
+      - pieces of one head are merged first (merge_patches)
+      - PREDICTED spot = last position + walking speed x time since (time capped at 1 s, so no wild guesses)
+      - a patch counts only if it is NEAR the predicted spot (<= 0.15 + 0.25 x seconds-since, max 0.4 of the picture
+        width) and about the SAME SIZE as the last turban (x1/3 .. x3); red things far away (a mural) are ignored
+      - one near patch -> steer; two near patches -> the one nearest the predicted spot, but ONLY if it is clearly
+        nearer (<= 0.5 x the other's distance); two about equally near -> cannot tell -> None, 'two patches'
+    `last` = from tf_update() (None = never confirmed -> never steer). Returns (box or None, reason)."""
+    if last is None:
+        return None, "no last position"
+    bl = [(b, a) for b, a in merge_patches(turban_blobs(bgr, min_a=0.0005))   # pieces first, then merged size limit
+          if 0.003 <= a <= 0.15]
+    if not bl:
+        return None, "no patch"
+    H, W = bgr.shape[:2]
+    dt = max(0.0, t - last["t"])
+    px = last["cx"] + last.get("vx", 0.0) * min(dt, 1.0)
+    py = last["cy"] + last.get("vy", 0.0) * min(dt, 1.0)
+    lim = min(TF_JUMP_MAX, TF_JUMP0 + TF_JUMP_PER_S * dt)
+    near, why = [], ""
+    for box, area in bl:
+        cx, cy = (box[0] + box[2]) / 2 / W, (box[1] + box[3]) / 2 / H
+        d = ((cx - px) ** 2 + ((cy - py) * H / W) ** 2) ** 0.5
+        if d > lim:
+            why = why or f"too far ({d:.2f})"
+        elif last.get("area") and not (1 / TF_SIZE <= area / last["area"] <= TF_SIZE):
+            why = why or f"wrong size (x{area / last['area']:.1f})"
+        else:
+            near.append((d, box))
+    if not near:
+        return None, why
+    near.sort(key=lambda x: x[0])
+    if len(near) == 1:
+        return near[0][1], "ok"
+    if near[0][0] <= TF_CLEAR * near[1][0]:
+        return near[0][1], "ok (nearest of 2)"
+    return None, "two patches"
+
+
+def light_level(bgr):
+    """10.12: picture brightness 0-255 (mean of HSV value = max(B, G, R)) - a simple light meter for every frame."""
+    b, g, r = cv2.split(bgr)
+    return float(cv2.mean(cv2.max(cv2.max(b, g), r))[0])
+
+
+def turban_stats(bgr, box, light=None):
+    """10.12 (Dareen): the turban colour the detector really saw inside `box`, from the RAW picture (before the auto-gain):
+    (n_px, hue, sat, val). hue is signed around red: 0 = pure red, negative = towards purple/pink, positive = towards orange
+    (OpenCV hue 0-180; 170 -> -10). Uses the SAME mask as turban_mask() (same ranges, same gain from the whole picture).
+    Returns (0, None, None, None) when no turban pixel is in the box. Explains a miss: hue moved / colour washed out / too dark."""
+    if box is None:
+        return 0, None, None, None
+    H, W = bgr.shape[:2]
+    x1, y1, x2, y2 = max(0, int(box[0])), max(0, int(box[1])), min(W, int(box[2])), min(H, int(box[3]))
+    if x2 - x1 < 3 or y2 - y1 < 3:
+        return 0, None, None, None
+    light = light_level(bgr) if light is None else light
+    gain = min(4.0, 110.0 / max(1.0, light))
+    hsv = cv2.cvtColor(bgr[y1:y2, x1:x2], cv2.COLOR_BGR2HSV)
+    g = hsv.copy()
+    g[:, :, 2] = np.clip(hsv[:, :, 2].astype(np.float32) * gain, 0, 255).astype(np.uint8)
+    m = np.zeros(g.shape[:2], np.uint8)
+    for lo, hi in TURBAN_HSV:
+        m |= cv2.inRange(g, np.array(lo), np.array(hi))
+    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    px = hsv[m > 0]
+    if not len(px):
+        return 0, None, None, None
+    hue = px[:, 0].astype(np.int16)
+    hue = np.where(hue > 90, hue - 180, hue)
+    return int(len(px)), int(np.median(hue)), int(np.median(px[:, 1])), int(np.median(px[:, 2]))
+
+
 def turban_mask_boxes(bgr, boxes):
     """9.12 SPEED: the same mask as turban_mask(), but computed only where the hybrid reads it (each person box plus the
     half-box strips beside it, + 2 px for the 3x3 opening). Same brightness gain (from the WHOLE picture, exactly as before),

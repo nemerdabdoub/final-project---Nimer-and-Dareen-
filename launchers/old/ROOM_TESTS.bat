@@ -14,8 +14,8 @@ echo  0  exit
 echo ====================================================
 set "C="
 set /p C=Type a number and press Enter: 
-if "%C%"=="1" call "%~dp0launchers\room\1_HOVER_ABOVE_ME.bat"
-if "%C%"=="2" call "%~dp0launchers\room\2_SLIDE_UNDER_IT.bat"
-if "%C%"=="3" call "%~dp0launchers\room\3_LEVEL_STAND_AND_STEPS.bat"
+if "%C%"=="1" call "%~dp0..\room\1_HOVER_ABOVE_ME.bat"
+if "%C%"=="2" call "%~dp0..\room\2_SLIDE_UNDER_IT.bat"
+if "%C%"=="3" call "%~dp0..\room\3_LEVEL_STAND_AND_STEPS.bat"
 if "%C%"=="0" exit /b
 goto menu

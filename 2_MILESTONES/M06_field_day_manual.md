@@ -40,7 +40,7 @@ Times: slot length + suggested clock if you start at **10:00**. Everything to re
 - [ ] Site: open space, nobody under the flight path, wind < 20 km/h (forecast app)
 
 **Phones, cables, apps**
-- [ ] Samsung S10 (control phone) charged, **DJI Fly** updated · USB cable S10 ↔ laptop **+ a spare cable**
+- [ ] Samsung S10 (control phone) charged, **DJI Fly NOT updated** (10.12: the lab library taps fixed screen spots; an update can move them; auto-update off) · USB cable S10 ↔ laptop **+ a spare cable**
 - [ ] Second phone that films **60 fps** (camera → video → 60 fps) + **small tripod / phone stand** (or a person)
 - [ ] Power bank for the phones
 - [ ] Phone apps: Notes (field notes), Stopwatch, Weather/wind, a **level / angle app** (camera tilt, if DJI Fly doesn't show it)

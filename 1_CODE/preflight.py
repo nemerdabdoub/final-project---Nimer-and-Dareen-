@@ -87,7 +87,7 @@ def main():
     print("\nBY HAND (cannot be checked by code): phone in hand · Manual Control · big open space, nobody under the drone ·"
           " wind < 20 km/h · force land table-tested today")
     failed = [r for r in results if r[3] and not r[1]]
-    print("\n" + ("READY: all checks passed. Start the flight script yourself (record_video.py, T = take off, L = land)."
+    print("\n" + ("READY: all checks passed. Next: phone recording on, then type the test number in FIELD_TODAY."
                   if not failed else f"NOT READY: {len(failed)} check(s) failed - do NOT fly."))
     return 0 if not failed else 1
 

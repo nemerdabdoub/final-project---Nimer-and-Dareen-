@@ -50,22 +50,36 @@ TURBAN_RANGES = {"default": [((165, 110, 70), (179, 255, 255))],
 OUT = Path(__file__).resolve().parent.parent / "3_EVIDENCE" / "twin"
 
 
+# 10.12: MEASURED yaw stick -> turn rate (deg/s) of the real Neo through the DJI Fly virtual joystick (turn speed test 131340 +
+# 1,900 flight frames of 151217): DEAD ZONE - |stick| <= 0.10 gives 0 deg/s, 0.15 ~3, 0.2 ~22, 0.3 ~30, 0.4 ~38; above 0.4
+# extrapolated with the 0.2-0.4 slope (80 deg/s per unit) = ESTIMATED. The old twin assumed linear 90 deg/s, no dead zone.
+STICK_CURVE = {"linear": None,
+               "measured10": ((0.0, 0.10, 0.15, 0.20, 0.30, 0.40, 1.00), (0.0, 0.0, 3.0, 22.0, 30.0, 38.0, 86.0))}
+
+
 class NeoModel:
     """delayed, lagged turn (and slide) of the virtual camera window"""
 
-    def __init__(self, W, delay, yaw_rate, tau, side_rate, dt):
+    def __init__(self, W, delay, yaw_rate, tau, side_rate, dt, curve=None):
         self.W, self.vw = W, int(W * VIEW)
         self.off = (W - self.vw) / 2.0
         self.ppd = W / HFOV
         self.q = deque([(0.0, 0.0)] * max(1, int(round(delay / dt))))
         self.rate = 0.0
         self.yaw_rate, self.tau, self.side_rate, self.dt = yaw_rate, tau, side_rate, dt
+        self.curve = curve
         self.heading = 0.0
+
+    def stick_rate(self, y):
+        """deg/s for a yaw stick value: linear (old) or the measured curve with the dead zone (10.12)"""
+        if self.curve is None:
+            return y * self.yaw_rate
+        return float(np.sign(y) * np.interp(abs(y), *self.curve))
 
     def step(self, yaw, side):
         self.q.append((yaw, side))
         y, s = self.q.popleft()                       # command from DELAY seconds ago
-        target = y * self.yaw_rate + s * self.side_rate
+        target = self.stick_rate(y) + s * self.side_rate
         self.rate += (target - self.rate) * min(1.0, self.dt / max(self.tau, 1e-3))
         deg = self.rate * self.dt
         self.heading += deg
@@ -75,6 +89,73 @@ class NeoModel:
         H = frame.shape[0]
         x = int(self.off)
         return cv2.resize(frame[:, x:x + self.vw], (self.W, H))
+
+
+def dz_comp(u, dz):
+    """10.12 dead-zone compensation: any wanted turn is sent from the dead-zone edge up (u in -1..1)"""
+    return 0.0 if u == 0 else float(np.sign(u) * (dz + (1.0 - dz) * min(1.0, abs(u))))
+
+
+class ZoneCtl:
+    """10.12: ZONE control with hysteresis (Team A, Technion, main.py control_drone): turn at ONE fixed stick while the user is
+    outside the middle zone, keep turning until she is well inside (exit < enter = hysteresis), else 0.
+    enter/exit = |x error| (0 = centre, 1 = picture edge). Team A: box ~ +-0.11..max(box width) of the picture, margin 1/3 box,
+    yaw 5 deg/s. Ours ('zoneM'): stick just above the measured dead zone; exit chosen from rate x delay."""
+
+    def __init__(self, enter, exit_, stick, box_scaled=False):
+        self.enter, self.exit, self.stick, self.box_scaled = enter, exit_, stick, box_scaled
+        self.on = 0                                         # -1 / 0 / +1 = turning left / not / right
+        self.yaw = self.side = self.fwd = 0.0
+
+    def step(self, box, state, W, H, now=0.0):
+        if state != "FOLLOWING" or box is None:
+            self.on, self.yaw = 0, 0.0
+            return 0.0, 0.0
+        e = ((box[0] + box[2]) / 2 - W / 2) / (W / 2)
+        enter = max(self.enter, (box[2] - box[0]) / W) if self.box_scaled else self.enter   # Team A: box at least the person's size
+        ex = enter - enter / 3 if self.box_scaled else self.exit                            # Team A: margin = 1/3 of the box
+        if self.on == 0 and abs(e) > enter:
+            self.on = 1 if e > 0 else -1
+        elif self.on != 0 and (abs(e) < ex or np.sign(e) != self.on):
+            self.on = 0
+        self.yaw = self.on * self.stick
+        return self.yaw, 0.0
+
+
+class TeamBCtl:
+    """10.12: Team B (TAU 2720, control.py): PD on the x error with a pixel dead band, max stick, copied as is.
+    Their units: KP 0.12 per px, KD 0.05 per px/s, dead band 18 px, max 40 (of 100) on a 640 px picture -> per unit x error
+    (half width 320 px): KP 0.38, KD 0.16, dead band 0.056, max 0.40. They slid sideways; here it drives yaw (same picture effect)."""
+
+    def __init__(self):
+        self.prev, self.tp = None, None
+        self.yaw = self.side = self.fwd = 0.0
+
+    def step(self, box, state, W, H, now=0.0):
+        if state != "FOLLOWING" or box is None:
+            self.prev, self.yaw = None, 0.0
+            return 0.0, 0.0
+        e = ((box[0] + box[2]) / 2 - W / 2) / (W / 2)
+        d = 0.0 if self.prev is None or now - self.tp < 1e-3 else (e - self.prev) / (now - self.tp)
+        self.prev, self.tp = e, now
+        u = 0.38 * e + 0.16 * d
+        self.yaw = 0.0 if abs(e) < 0.056 else float(np.clip(u, -0.40, 0.40))
+        return self.yaw, 0.0
+
+
+def make_ctl(s, W):
+    """controller by name (10.12): ours (flight P/PD), ours_dz (+ dead-zone compensation), zoneA, zoneM, teamB"""
+    kind = s.get("ctl", "ours")
+    if kind == "zoneA":                 # Team A's speed 5 deg/s -> the stick that gives 5 deg/s on our measured curve
+        return ZoneCtl(0.11, 0.07, 0.155, box_scaled=True)
+    if kind == "zoneM":                 # the REAL flight controller (m06_follow.Controller, zone mode), not a copy
+        return F.Controller(s["max_yaw"], False, s["predict"], s["delay"], s["yaw_rate"], use_side=s["side"],
+                            search_s=F.SEARCH_FULL_S if s.get("search_lost") else 0.0,
+                            zone=(s.get("zone_enter", 0.30), s.get("zone_exit", 0.12), s.get("zone_stick", 0.20)))
+    if kind == "teamB":
+        return TeamBCtl()
+    return F.Controller(s["max_yaw"], False, s["predict"], s["delay"], s["yaw_rate"], use_side=s["side"], edge_extra=s.get("edge_extra", 0.0),
+                        kd=s.get("kd", 0.0), smooth=s.get("smooth", 0.0), search_s=F.SEARCH_FULL_S if s.get("search_lost") else 0.0)
 
 
 def run(video, model, s):
@@ -88,16 +169,15 @@ def run(video, model, s):
     if not ok:
         raise RuntimeError(f"cannot read {video}")
     H, W = fr.shape[:2]
-    neo = NeoModel(W, s["delay"], s["yaw_rate"], s["tau"], 40.0, dt)
+    neo = NeoModel(W, s["delay"], s["yaw_rate"], s["tau"], 40.0, dt, curve=STICK_CURVE[s.get("curve", "linear")])
     F.K_YAW = s["k_yaw"]
     F.SEARCH_YAW = 0.0 if s["no_search"] else 0.15
     m05.HEAD_PART = F.HEAD_DEFAULT
     m05.TURBAN_HSV = TURBAN_RANGES[s.get("turban", "default")]
     m05.WHITE_BALANCE = bool(s.get("wb", False))                  # 7.12: white balance before the colour check
     thr = s.get("clothes_thr", 0.45)
-    fol = F.Follower(relock=s.get("relock", True))
-    ctl = F.Controller(s["max_yaw"], False, s["predict"], s["delay"], s["yaw_rate"], use_side=s["side"], edge_extra=s.get("edge_extra", 0.0),
-                       kd=s.get("kd", 0.0), smooth=s.get("smooth", 0.0), search_s=F.SEARCH_FULL_S if s.get("search_lost") else 0.0)
+    fol = F.Follower(relock=s.get("relock", True), veto=s.get("veto") or None)
+    ctl = make_ctl(s, W)
     gal = Gallery() if s.get("gallery") else None
     model.predictor = None                            # fresh tracker per run
     i, n, foll, inview, sum_x, flips, last_sign = 0, 0, 0, 0, 0.0, 0, 0
@@ -133,7 +213,7 @@ def run(video, model, s):
                               for ts, b in zip(scores, boxes)]
                     kb = max(range(len(boxes)), key=lambda j: scores[j])
                     colour_box = boxes[kb] if scores[kb] >= thr else None
-            box, state = fol.update(t, boxes, ids, colour_box, scores)
+            box, state = fol.update(t, boxes, ids, colour_box, scores, mixed=tmpl is not None)
             if gal is not None and state == "FOLLOWING" and box is not None and box in boxes:
                 k_u = boxes.index(box)
                 overlap = any(m05.iou(b, box) > 0 for j, b in enumerate(boxes) if j != k_u)
@@ -146,6 +226,8 @@ def run(video, model, s):
             if batt <= 30:
                 state = "LOST"
             yaw, _ = ctl.step(box, state, W, H, now=t)
+            if s.get("ctl") == "ours_dz":                 # 10.12: our controller + dead-zone compensation
+                yaw = dz_comp(yaw, s.get("dz", 0.17))
             side = ctl.side if state == "FOLLOWING" else 0.0
             if not (state == "FOLLOWING" or (state in ("UNSURE", "LOST") and yaw)):
                 yaw, side = 0.0, 0.0
@@ -175,7 +257,7 @@ def run(video, model, s):
     mins = max(1e-6, n * dt / 60)
     return {"following_%": round(100 * foll / max(1, n), 1), "mean_off_centre": round(sum_x / max(1, foll), 3),
             "people_in_view_%": round(100 * inview / max(1, n), 1), "yaw_flips_per_min": round(flips / mins, 1),
-            "turned_deg": round(neo.heading, 0), "lock_changes": lock_changes, "relocks": fol.relocks,
+            "turned_deg": round(neo.heading, 0), "lock_changes": lock_changes, "relocks": fol.relocks, "vetoes": fol.vetoes,
             "gallery_views": len(gal.views) if gal is not None else 0, "frames": n, "_log": log, "_W": W}
 
 
@@ -255,13 +337,22 @@ def main():
     ap.add_argument("--out", default="", help="CSV name in 3_EVIDENCE/twin")
     ap.add_argument("--labels", default="", help="hand-label folder (YOLO txt) -> count right / wrong person")
     ap.add_argument("--show", action="store_true")
+    ap.add_argument("--ctl", default="ours", choices=["ours", "ours_dz", "zoneA", "zoneM", "teamB"], help="controller (10.12)")
+    ap.add_argument("--curve", default="linear", choices=list(STICK_CURVE), help="stick -> turn rate: linear (old) / measured10 (dead zone)")
+    ap.add_argument("--dz", type=float, default=0.17, help="dead-zone edge for --ctl ours_dz")
+    ap.add_argument("--veto", type=float, default=0.0, help="11.12 score veto threshold (0 = off)")
+    ap.add_argument("--sweep-veto", action="store_true", help="11.12: score veto off / 0.20 / 0.25 / 0.30")
+    ap.add_argument("--inview", default="", help="11.12: per-second hand labels (second,label V/P/N/X) -> following when visible / NOT visible")
+    ap.add_argument("--sweep-teams", action="store_true", help="10.12: earlier teams' controllers vs ours, on the measured stick curve")
     a = ap.parse_args()
     import lap  # noqa: F401
     base = {k: getattr(a, k) for k in ("max_yaw", "k_yaw", "predict", "no_search", "side", "delay", "yaw_rate", "tau",
                                          "rate_hz", "seconds", "battery", "drain", "show", "start", "colour",
                                          "imgsz", "turban", "clothes_thr", "model", "tracker", "edge_extra",
-                                         "kd", "smooth", "search_lost", "gallery", "w_turban")}
+                                         "kd", "smooth", "search_lost", "gallery", "w_turban",
+                                         "ctl", "curve", "dz")}
     base["relock"] = not a.no_relock
+    base["veto"] = a.veto
     tries = [base]
     if a.sweep:
         tries = []
@@ -302,6 +393,14 @@ def main():
     if a.sweep_mix:                                   # 7.12 weighted mix of turban and clothes (needs --colour); 0.5 = until now
         tries = [dict(base, show=False, w_turban=w) for w in (0.5, 0.4, 0.3, 0.2)]
         tries += [dict(base, show=False, w_turban=w, gallery=True) for w in (0.5, 0.3)]
+    if a.sweep_teams:                                 # 10.12: same clip, same detector/identity, only the controller changes
+        b = dict(base, show=False, curve="measured10")
+        tries = [dict(base, show=False, curve="linear", ctl="ours"),          # what the old twin believed
+                 dict(b, ctl="ours"), dict(b, ctl="ours_dz"), dict(b, ctl="teamB"), dict(b, ctl="zoneA"),
+                 dict(b, ctl="zoneM", zone_enter=0.30, zone_exit=0.12, zone_stick=0.20),
+                 dict(b, ctl="zoneM", zone_enter=0.25, zone_exit=0.15, zone_stick=0.25)]
+    if a.sweep_veto:
+        tries = [dict(base, show=False, veto=v) for v in (0.0, 0.20, 0.25, 0.30)]
     if a.sweep_relock:
         tries = [dict(base, show=False, relock=False), dict(base, show=False, relock=True)]
     OUT.mkdir(parents=True, exist_ok=True)
@@ -312,10 +411,23 @@ def main():
         row = {"tracker": s["tracker"], "model": s["model"], "imgsz": s["imgsz"], "turban": s["turban"], "wb": s.get("wb", False), "clothes_thr": s["clothes_thr"],
                "max_yaw": s["max_yaw"], "k_yaw": s["k_yaw"], "search": not s["no_search"], "predict": s["predict"],
                "side": s["side"], "edge_extra": s.get("edge_extra", 0.0), "kd": s.get("kd", 0.0), "smooth": s.get("smooth", 0.0),
-               "search_lost": s.get("search_lost", False), "gallery": s.get("gallery", False), "w_turban": s.get("w_turban", 0.5), "colour": s.get("colour", False), "relock": s.get("relock", True), **sc}
+               "search_lost": s.get("search_lost", False), "gallery": s.get("gallery", False), "w_turban": s.get("w_turban", 0.5), "colour": s.get("colour", False), "relock": s.get("relock", True),
+               "ctl": s.get("ctl", "ours"), "curve": s.get("curve", "linear"), "zone": f"{s.get('zone_enter', '')}/{s.get('zone_exit', '')}/{s.get('zone_stick', '')}", **sc}
         log, Wd = row.pop("_log"), row.pop("_W")
+        row["veto"] = s.get("veto", 0.0)
         if a.labels:
             row.update(check_labels(log, Wd, a.video, a.labels))
+        if a.inview:                                   # 11.12 smarter measure: count only while she is (not) in view
+            lab = {int(r["second"]): r["label"] for r in csv.DictReader(open(a.inview))}
+            fps_v = cv2.VideoCapture(a.video).get(cv2.CAP_PROP_FPS) or 25
+            cnt = {k: [0, 0] for k in "VPN"}
+            for i, off, vw, box in log:
+                L = lab.get(int(i / fps_v))
+                if L in cnt:
+                    cnt[L][0] += 1
+                    cnt[L][1] += box is not None
+            for k, nm in (("V", "visible"), ("P", "body_only"), ("N", "NOT_visible")):
+                row[f"locked_%_{nm}"] = round(100 * cnt[k][1] / max(1, cnt[k][0]), 1)
         if a.labels:
             inv = row["right"] + row["wrong"] + row["missed"]
             row["right_%_in_view"] = round(100 * row["right"] / max(1, inv), 1)

@@ -2,7 +2,7 @@
 session.py - Project 3760: ALL tracking-milestone (7.12) flight tests in ONE go, one video, one log, guided on screen.
 
 Nimer only presses SPACE = next step (each step WAITS for SPACE before anything moves = our permission rule), Esc = end.
-T = take off, L = land (DJI Fly buttons, like record_video.py). FORCE_LAND.bat and the battery stop (<= 30%) work all the time.
+T = take off, L = land (DJI Fly buttons, like record_video.py). FORCE_LAND.bat and the battery stop (<= 15 %, Dareen 11.12) work all the time.
 The screen shows for every step: what the PILOT does, what the USER does, and a timer.
 
 Steps:  READY -> STOP TEST -> TURN TEST -> FOLLOW TEST -> SIDE TEST -> FROM ABOVE -> DELAY TEST -> TURN SPEED TEST -> END
@@ -35,6 +35,7 @@ LADDER = ("STAND TEST", "STEP TEST", "STAND ABOVE", "STEP ABOVE", "SLIDE ABOVE")
 HOLD_S = 2.0            # ladder: first 2 s measure the user's size, then the drone keeps THAT distance (works level and from above)
 CLIMB_STICK = 0.3       # from-above ladder: the drone climbs by itself with this up stick ...
 CLIMB_MAX_S = 12.0      # ... until SPACE (pilot reads H ~3 m on the phone) or this limit; the climb time is logged = climb rate
+MIN_TAKEOFF_BATT = 30   # Dareen 11.12: no take-off below 30 % (landing now at 15 %: ~1.8 min of margin at 8.5 %/min measured). Was 55.
 LOCK_UNDER_S = 10.0     # 9.12: from above, lock on the person under the drone during the first 10 s of a test
                         # (max wait ~1.5 % battery: measured 8.5 %/min on 8.12; after 10 s the normal turban pick takes over)
 TURBAN_STEER_S = 10.0   # 9.12 FIX 2: steer on the turban patch at most 10 s after YOLO last had the user
@@ -50,14 +51,14 @@ CUES = {
                   (48, "Step 5: one more step RIGHT. Stand still."), (58, "Step 6: one more step RIGHT. Stand still."),
                   (68, "Step 7: ONE step to your LEFT. Stand still."), (78, "Step 8: one more step LEFT. Stand still."),
                   (88, "Step 9: one more step LEFT. Stand still.")],
-    "STAND ABOVE": [(0, "Stand test from above. Stand still. Do not move for one minute."), (30, "Half way. Keep still."),
+    "STAND ABOVE": [(0, "Stand still for one minute."), (30, "Half way. Keep still."),
                     (52, "Almost done. Keep still.")],
-    "STEP ABOVE": [(0, "Step test from above. Stand still."),
-                   (8, "Step 1 from above: ONE step AWAY. Stand still."), (18, "Step 2 from above: one more step AWAY."),
-                   (28, "Step 3 from above: one more step AWAY."), (38, "Step 4 from above: ONE step RIGHT. Stand still."),
-                   (48, "Step 5 from above: one more step RIGHT."), (58, "Step 6 from above: one more step RIGHT."),
-                   (68, "Step 7 from above: ONE step LEFT. Stand still."), (78, "Step 8 from above: one more step LEFT."),
-                   (88, "Step 9 from above: one more step LEFT.")],
+    "STEP ABOVE": [(0, "Stand still."),
+                   (8, "Step 1: ONE step AWAY. Stand still."), (18, "Step 2: one more step AWAY."),
+                   (28, "Step 3: one more step AWAY."), (38, "Step 4: ONE step RIGHT. Stand still."),
+                   (48, "Step 5: one more step RIGHT."), (58, "Step 6: one more step RIGHT."),
+                   (68, "Step 7: ONE step LEFT. Stand still."), (78, "Step 8: one more step LEFT."),
+                   (88, "Step 9: one more step LEFT.")],
     "SLIDE ABOVE": [(0, "Slide test from above. Sit still."),          # 8.12 dorm: chair slides under the drone (--overhead)
                     (10, "Slide your chair half a meter to your RIGHT. Sit still."), (25, "Slide back to the middle. Sit still."),
                     (40, "Slide your chair half a meter to your LEFT. Sit still."), (55, "Slide back to the middle. Sit still.")],
@@ -115,8 +116,8 @@ STEPS = [
      "Stand still 1 minute, face the drone."),
     ("STEP TEST", "FOLLOW", 98, "Phone in hand. One step, stop - drone FOLLOWS (forward/back + slides sideways) and stops. Esc = stop.",
      "On each beep: ONE step (away x3, right x3, left x3), then stand still."),
-    ("STAND ABOVE", "ABOVE", 60, "Drone climbs BY ITSELF - SPACE at H ~3 m; camera tilts down. User still: hover STILL. Esc = stop.",
-     "Stand still 1 minute, the drone is above in front of you."),
+    ("STAND ABOVE", "ABOVE", 60, "Camera down. User stands still UNDER the drone: it must hover STILL 1 min. Esc = stop.",
+     "Stand still 1 minute UNDER the drone."),
     ("STEP ABOVE", "ABOVE", 98, "Drone HIGH, camera down. One step, stop - drone FOLLOWS (forward/back + sideways) and stops. Esc = stop.",
      "On each beep: ONE step (away x3, right x3, left x3), then stand still."),
     ("SLIDE ABOVE", "ABOVE", 70, "Drone above you, camera down. Chair slides right / back / left / back: drone moves over you. Esc = stop.",
@@ -134,6 +135,8 @@ STEPS = [
     ("DELAY TEST", "DELAY", 0, "Hover 1.5 m, point at a still scene. Drone turns by itself 10 times.",
      "Step OUT of the picture, stay still."),
     ("TURN SPEED TEST", "SPEED", 0, "Hover. Drone turns by itself at 3 speeds.",
+     "Stay out of the picture."),
+    ("STICK LADDER", "STICK", 0, "Hover 1.5 m, camera LEVEL at a still wall with texture. Drone moves by itself at small sticks.",
      "Stay out of the picture."),
     ("END", "HOVER", 0, "Land (L or by hand). Then Esc to save.", "Done - thank you!"),
 ]
@@ -158,6 +161,35 @@ def wrap(t, n=70):
     return out + ([cur] if cur else [])
 
 
+BACK_MAX = 0.3      # 10.12 (pillar crash): max "backing" per test in stick x seconds (0.25 stick ~1.2 s); ESTIMATED distance
+
+
+def back_limit(b, fwd, now, back_max=BACK_MAX):
+    """10.12: the drone cannot see behind itself. Count how much it backed (stick x s); moving forward gives it back.
+    Over back_max -> no more backing (returns fwd >= 0) and hit=True once (say "Too close. Please step back.")."""
+    dt = min(0.2, max(0.0, now - b.get("t", now)))
+    b["t"] = now
+    hit = False
+    if fwd < 0 and b.get("used", 0.0) >= back_max:    # budget used up -> block (only SENT backing is counted)
+        fwd = 0.0
+        if not b.get("said"):
+            b["said"], hit = True, True
+    if fwd < 0:
+        b["used"] = b.get("used", 0.0) + (-fwd) * dt
+    elif fwd > 0:
+        b["used"] = max(0.0, b.get("used", 0.0) - fwd * dt)
+    if b.get("used", 0.0) < 0.5 * back_max:
+        b["said"] = False
+    return fwd, hit
+
+
+def stick_out(state, fwd, side, yaw, steer_src="", turban_send=False):
+    """10.12: what is SENT to the drone (forward, right, yaw_cw). Normally side/forward only while FOLLOWING.
+    --turban-send: also while steering on the turban patch from above (state is UNSURE/LOST then)."""
+    go = state == "FOLLOWING" or (turban_send and steer_src == "turban")
+    return (fwd if go else 0.0, side if go else 0.0, yaw)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default="yolo11n.pt")
@@ -179,7 +211,7 @@ def main():
     ap.add_argument("--w-turban", type=float, default=0.5, help="weight of the turban in the user score, rest = clothes (7.12; 0.5 = until now)")
     ap.add_argument("--search-lost", action="store_true", help="when LOST: slow turn on the spot toward her side, max one full turn, then hover")
     ap.add_argument("--no-freeze-stop", action="store_true", help="switch OFF the frozen-picture hover (on by default since 7.12)")
-    ap.add_argument("--low-battery", type=int, default=F.LOW_BATTERY, help="stop following at this drone battery %% (default 30)")
+    ap.add_argument("--low-battery", type=int, default=F.LOW_BATTERY, help="drone battery %% at which the test ends and the drone lands (default 15, Dareen 11.12)")
     ap.add_argument("--climb-max", type=float, default=CLIMB_MAX_S, help="from-above: max seconds of the climb by itself "
                     "(room: 3; SPACE stops it earlier) (8.12)")
     ap.add_argument("--climb-confirm", action="store_true", help="room from-above: climb a first burst, then the user "
@@ -194,8 +226,15 @@ def main():
                     "the height shown on the laptop; not measured yet - today's log measures it)")
     ap.add_argument("--above-tilt", type=float, default=ABOVE_TILT, help="camera tilt for the from-above steps (deg); "
                     "-90 = straight down = OVERHEAD (8.12)")
+    ap.add_argument("--gimbal-follow", action="store_true", help="10.12 prototype: camera tilt follows the user up/down "
+                    "(small nudges, dead band, cooldown; only with a tilted camera, not straight down) - gimbal_follow.py")
+    ap.add_argument("--max-fwd", type=float, default=None, help="10.12: forward/back stick limit (default 0.15 in m06_follow)")
     ap.add_argument("--lock-under", action="store_true", help="9.12: from above, lock on the person right under the drone at the test start (first 10 s; waits if 2 people are in the middle)")
     ap.add_argument("--turban-steer", action="store_true", help="9.12 FIX 2: from above, steer on the red turban patch when YOLO gives no box (max 10 s)")
+    ap.add_argument("--no-enrol", action="store_true", help="10.12: skip the 6 s clothes learning after take-off (from above the turban decides; saves battery)")
+    ap.add_argument("--test", default="", help="11.12 LOCKED TEST id (A1-A6): seconds, pilot/user words and voice cues come from test_set.py (one source)")
+    ap.add_argument("--turban-first", type=float, default=0.0, help="11.12: from above, steer on the turban patch for up to N s after YOLO last had the user (instead of 10 s), ONLY if it is the one turban-sized patch, near the last position and the same size (m05.turban_first). 0 = off (old 10 s rule). Needs --turban-steer.")
+    ap.add_argument("--turban-send", action="store_true", help="10.12 FIX: really SEND the from-above turban steering to the drone (before, the send line passed side/forward only when FOLLOWING, so turban steering never moved the drone) + keep the come-back prompt while it steers. OFF by default.")
     ap.add_argument("--reset-lock", action="store_true", help="OLD behaviour (before 9.12 fix 1): forget the user at every test start; for A/B only")
     ap.add_argument("--ovh-k", type=float, default=None, help="9.12: overhead follow gain (default 0.5)")
     ap.add_argument("--ovh-max", type=float, default=None, help="9.12: overhead follow max stick (default 0.15; Nimer 9.12: user left the picture at the edge with the sticks at 0.15)")
@@ -208,13 +247,35 @@ def main():
     ap.add_argument("--no-slide", action="store_true", help="Gabi's ladder: forward/back + turning only, no sideways slide "
                     "(solo rehearsal in a small space; 7.12)")
     ap.add_argument("--only", default="", help='auto steps to run, e.g. "FOLLOW TEST,ORBIT TEST" (default: TURN, FOLLOW, SIDE, ORBIT)')
+    ap.add_argument("--ladder-axis", default="yaw", choices=["yaw", "fwd", "side"], help="10.12 STICK LADDER: which stick to step")
+    ap.add_argument("--ladder-values", default="0.08,0.10,0.12,0.14,0.16,0.18,0.20,0.25", help="10.12 STICK LADDER: stick values (each +, then -)")
+    ap.add_argument("--zone", default="", help='10.12 ZONE control instead of P for turning: "enter,exit,stick", e.g. "0.30,0.12,0.20" (idea: Team A, Technion; sized from our measured dead zone x delay)')
+    ap.add_argument("--veto", type=float, default=0.0, help="11.12 score veto: drop the lock when the locked box scores < this for 1 s with no turban (0 = off; 0.25)")
+    ap.add_argument("--give-up", type=float, default=0.0, help="10.12: with --search-lost and --auto: after ONE search turn without finding her, hover-wait N s, then end the test -> auto landing (0 = off, as before)")
     ap.add_argument("--fast", type=float, default=1.0, help="simulator test only: multiply step times (0.2 = 5x shorter)")
     a = ap.parse_args()
     global OVH_K, OVH_MAX
     if a.ovh_k is not None: OVH_K = a.ovh_k
     if a.ovh_max is not None: OVH_MAX = a.ovh_max
     OVH_ROOM = a.hover_only or a.overhead                     # 8.12: drone goes over the user (camera down)
-    T_NEXT = "stand 1.5 m NEXT to the drone" if a.stand else "sit on the chair NEXT to the drone"
+    if a.max_fwd is not None:
+        F.MAX_FWD = a.max_fwd                                 # 10.12: faster forward/back (menu 12)
+    if a.above_tilt > -80:                                    # 10.12 HIGH LEVEL (menu 12): drone ~1.9 m, camera tilted down,
+        for i_s, st in enumerate(STEPS):                      # user stands IN FRONT (not under) -> texts say so
+            if st[0] == "STAND ABOVE":
+                STEPS[i_s] = (st[0], st[1], st[2], f"Drone HIGH, camera {a.above_tilt:.0f} deg. User stands still in front: "
+                              "drone must hover STILL 1 min. Esc = stop.", "Stand still 1 minute, face the drone.")
+            elif st[0] == "STEP ABOVE":
+                STEPS[i_s] = (st[0], st[1], st[2], f"Drone HIGH, camera {a.above_tilt:.0f} deg. One step, stop - drone FOLLOWS "
+                              "and stops. Esc = stop.", st[4])
+    if a.test:                                                # 11.12 locked test set: ONE source for words + timing
+        import test_set as TS
+        _m, base, sec, pilot, user, cues, _f = TS.TESTS[a.test.upper()]
+        for i_s, st in enumerate(STEPS):
+            if st[0] == base:
+                STEPS[i_s] = (base, st[1], sec, pilot, user)
+        CUES[base] = list(cues)
+    T_NEXT = "stand back" if a.stand else "sit on the chair NEXT to the drone"
     T_UNDER = ("STEP UNDER THE DRONE NOW, then stand still" if a.stand else "SLIDE YOUR CHAIR UNDER THE DRONE NOW, then sit still")
     T_UNDER_SAY = ("Camera going down. Step under the drone now, then stand still." if a.stand else
                    "Camera going down. Slide your chair under the drone now, then sit still.")
@@ -232,7 +293,7 @@ def main():
     rpath, rwriter = OUT / f"session_{stamp}_raw.mp4", None   # CLEAN video (no boxes/text, same frames) for tracker re-runs + CVAT (R1)
     rows, events = [], []
     step, running, step_t0 = 0, False, None
-    fol, ctl = F.Follower(), None
+    fol, ctl = F.Follower(veto=a.veto or None), None
     fps, t_prev, n = 0.0, time.perf_counter(), 0
     drone_batt, low_batt = "", False
     said_lost = {"on": False}
@@ -242,7 +303,10 @@ def main():
     tilt = {"busy": False, "deg": 0.0, "since": None, "dir": 0, "last": -99.0, "n": 0}
     gal = Gallery() if a.gallery else None             # appearance gallery (7.12, off by default)
     watch, frozen = F.FrozenWatch(freeze_s=1e9 if a.no_freeze_stop else F.FREEZE_S), False   # frozen-picture stop (7.12)
-    pulses, pend = [], None                    # automatic turns: [(t_start, yaw, seconds, label)], delay watch
+    pulses, pend = [], None                    # automatic turns: [(t_start, yaw, seconds, label[, axis])], delay watch
+    dl_done = set()
+    tf = {"last": None, "why": "", "said": -9.0}   # 11.12 TURBAN FIRST (from above): last confirmed user position + why the patch was refused
+    giveup = {"t": None, "go": False}          # 10.12 GIVE-UP: search turn done + not found -> hover-wait, then end the test (auto landing)                            # 10.12 fix: delay pulses already measured (before: watch started only if a frame came < 0.05 s after the pulse start -> 3/10 caught)
     busy = {"txt": ""}
     enrol, tmpl, want_enrol, last_e = [], {"t": None}, {"on": False}, [0.0]
     cue = {"said": set(), "text": "", "last_say": ""}
@@ -289,7 +353,7 @@ def main():
         nonlocal running, step_t0, fol, ctl, pulses
         name, mode = STEPS[k][0], STEPS[k][1]
         running, step_t0 = True, time.perf_counter()
-        old_fol, fol = fol, F.Follower()
+        old_fol, fol = fol, F.Follower(veto=a.veto or None)
         if not a.reset_lock and old_fol is not None and old_fol.user_id is not None:
             # 9.12 FIX 1: keep WHO the user is between tests. Before, every test start forgot her -> LOST for 0.1-33 s
             # (9-33 s in 4 of 16 starts when the turban was weak) and her own box counted as "someone close".
@@ -298,21 +362,45 @@ def main():
             events.append((round(time.perf_counter() - t0, 2), f"KEEP LOCK id {fol.user_id} into the new test"))
         ctl = F.Controller(a.max_yaw, mode in ("FOLLOW", "SIDE", "ORBIT") or name in LADDER, a.predict, a.delay, a.yaw_rate, use_side=(mode == "SIDE" or (name in LADDER and not a.no_slide)),
                            edge_extra=a.edge_extra, kd=a.kd, smooth=a.smooth, search_s=F.SEARCH_FULL_S if a.search_lost else 0.0,
-                           kd_fwd=a.kd_fwd)
+                           kd_fwd=a.kd_fwd, zone=F.parse_zone(a.zone))
         pulses = []
         now = time.perf_counter()
         hold.update(on=name in LADDER, hs=[], t=now, set=False)
+        back_b.clear()                                 # 10.12: back-up budget per test
         if name in LADDER:
             ctl.target_h = 9.0                         # no forward/back until the start distance is measured (2 s)
+        if mode == "ABOVE" and not real:
+            cam["down"] = True                         # 10.12: simulator = camera already down (lock under can be tested offline)
+            m05.TOP_VIEW = True                        # 10.12: simulator = same top-view turban search as a real flight
         if mode == "ABOVE" and real and not cam["down"]:
             import gimbal
             cam["down"] = True
             bg(lambda: (gimbal.tilt_to(a.above_tilt), f"camera at {a.above_tilt} deg")[1], "tilt")
+        if mode == "ABOVE" and a.gimbal_follow and a.above_tilt > -80 and cam["gf"] is None:
+            import gimbal_follow
+            g_vfov, g_ms, g_src = gimbal_follow.load_calib()
+            cam["gf"] = gimbal_follow.GimbalFollow(a.above_tilt, vfov=g_vfov)
+            cam["ms"] = g_ms
+            events.append((round(now - t0, 2), f"GIMBAL FOLLOW on (camera {a.above_tilt:.0f} deg, estimated; {g_src})"))
         if mode == "DELAY":
             pulses = [(now + 2 + 3 * i, 0.3 if i % 2 == 0 else -0.3, 0.6, f"delay {i + 1}") for i in range(10)]
         if mode == "SPEED":
             pulses = [(now + 2 + 5 * i, s if i % 2 == 0 else -s, 2.0, f"speed {s}") for i, s in
                       enumerate([0.2, 0.2, 0.3, 0.3, 0.4, 0.4])]
+        if mode == "STICK":                            # 10.12 STICK LADDER: where does the drone START to move? (dead zone)
+            ax = a.ladder_axis                         # each value +, then - (comes back to the start heading/place)
+            dur = 2.5 if ax == "yaw" else 1.5
+            vals = [float(v) for v in a.ladder_values.split(",")]
+            first = 2.0
+            if ax != "yaw":                            # forward/side: camera STRAIGHT DOWN over a textured floor -> the floor
+                first = 10.0                           # slides through the picture; m/s = px/s / f x height (stick_ladder.py --height)
+                if real:
+                    import gimbal
+                    bg(lambda: (gimbal.tilt_to(-90), "camera down for the ladder")[1], "tilt")
+            pulses = [(now + first + (dur + 2.0) * i, v if i % 2 == 0 else -v, dur, f"{ax} {v:.2f}", ax)
+                      for i, v in enumerate(x for v in vals for x in (v, v))]
+        dl_done.clear()
+        giveup.update(t=None, go=False)
         cue["said"] = set()
         events.append((round(now - t0, 2), f"START {name}"))
         print(f"\n=== {name} started ===")
@@ -327,9 +415,16 @@ def main():
             cam["down"] = False
             def _level():                                   # 9.12: it is at above_tilt -> straight back up (4 drags, ~7 s,
                 with touch_lock:                            # not 9 drags / 16 s), holding the touch lock so Land waits
-                    gimbal.tilt_by(-a.above_tilt)
+                    gimbal.tilt_by(-(cam["gf"].deg if cam["gf"] is not None else a.above_tilt))   # 10.12: follow moved it
                 return "camera level"
             bg(_level, "tilt")
+        if mode == "STICK" and a.ladder_axis != "yaw" and real:
+            import gimbal
+            def _level_l():
+                with touch_lock:
+                    gimbal.tilt_to(0)
+                return "camera level"
+            bg(_level_l, "tilt")
         events.append((round(time.perf_counter() - t0, 2), f"END {name}"))
         print(f"=== {name} finished ===")
         running = False
@@ -339,7 +434,8 @@ def main():
     screens = {"n": 0}                                         # 9.12: full phone screens saved (for the H reader)
     come_back = {"since": None, "said": -99.0}                 # 9.12: "come back under me" voice prompt from above
     close_snap = {"t": -99.0}                                  # 9.12: last time an alarm picture was saved
-    hold, cam = {"on": False, "hs": [], "t": 0.0, "set": False}, {"down": False, "busy": False}
+    back_b = {}
+    hold, cam = {"on": False, "hs": [], "t": 0.0, "set": False}, {"down": False, "busy": False, "gf": None, "drag": False}
     wanted = [x.strip() for x in a.only.split(",") if x.strip()] or ["TURN TEST", "FOLLOW TEST", "SIDE TEST", "ORBIT TEST"]
     AUTO_STEPS = [i for i, st in enumerate(STEPS) if st[0] in wanted]
     key_space = {"hit": False}
@@ -410,14 +506,18 @@ def main():
                         events.append((round(t, 2), f"ENROL view {len(enrol)} id {ids[k_e]}"))
                         print(f"  enrolled view {len(enrol)} (id {ids[k_e]})")
                 want_enrol["on"] = False
-            if tmpl["t"] is not None and boxes:                # combined score decides who the user is
+            clothes_on = tmpl["t"] is not None and not (STEPS[step][1] == "ABOVE" and cam.get("down"))
+            # 11.12 (measured, learn_level_vs_above.py): clothes learned at LEVEL tell her from strangers at level (AUC 0.99)
+            # but NOT from above (AUC 0.10 - strangers score higher) -> camera down = turban only, clothes ignored
+            if clothes_on and boxes:                           # combined score decides who the user is
                 w = a.w_turban                                 # 7.12 weighted mix: w x turban + (1-w) x clothes
                 scores = [w * ts + (1 - w) * (gal.similarity(fr, b) if gal is not None else colour_similarity(tmpl["t"], fr, b))
                           for ts, b in zip(scores, boxes)]
                 k_b = max(range(len(boxes)), key=lambda j: scores[j])
                 colour_box = boxes[k_b] if scores[k_b] >= COLOUR_MIN else None
             if (a.lock_under and running and STEPS[step][1] == "ABOVE" and cam.get("down") and boxes
-                    and now - step_t0 < LOCK_UNDER_S and (fol.user_id is None or fol.user_id not in ids)):
+                    and now - step_t0 < LOCK_UNDER_S and lock_wait.get("done") != step_t0
+                    and (fol.user_id is None or fol.user_id not in ids)):   # 10.12: lock under ONCE per test (it re-locked onto the other person at 57 s)
                 # 9.12 (Gabi: "you stand, we see the red hat, it stands above"): the user is told to stand UNDER the drone
                 # -> at the test start lock on the person nearest the picture centre (= right below the drone), even if
                 # YOLO is unsure (>= 0.10) and the turban is not confirmed. Nimer 16:18 was never locked from above.
@@ -432,9 +532,11 @@ def main():
                         events.append((round(t, 2), f"LOCK UNDER WAIT: {n_mid} people in the middle - not locking"))
                 elif ids[k_c] is not None and abs(c_x - W / 2) < 0.3 * W and abs(c_y - H / 2) < 0.35 * H:
                     fol.user_id = ids[k_c]
+                    lock_wait["done"] = step_t0
                     events.append((round(t, 2), f"LOCK UNDER: person below the drone = user (id {ids[k_c]})"))
-            box, state = fol.update(t, boxes, ids, colour_box, scores)
+            box, state = fol.update(t, boxes, ids, colour_box, scores, mixed=clothes_on)
             steer_src = ""                                     # 9.12: "turban" when fix 2 steered on the turban patch
+            tgt_turban = {"box": None}
             if gal is not None and state == "FOLLOWING" and box is not None and box in boxes:
                 k_u = boxes.index(box)
                 gal.maybe_add(fr, box, tsc[k_u], t, others_close=any(m05.iou(b, box) > 0 for j, b in enumerate(boxes) if j != k_u))
@@ -479,23 +581,100 @@ def main():
                 drone.stop()                                   # camera handle is being dragged: no stick touch meanwhile
             elif running and not low_batt and not frozen:
                 if mode in ("TURN", "FOLLOW", "SIDE", "ABOVE", "ORBIT"):
+                    g_gf = cam["gf"] if mode == "ABOVE" else None
+                    ground = g_gf is not None                 # 10.12 GROUND-PLANE distance (menu 12): from the FEET + known tilt
+                    if ground:                                # -> only the feet must be visible (head may be cut)
+                        edge = box is not None and box[3] >= 0.98 * H
+                    else:
+                        edge = box is not None and (box[1] <= 0.02 * H or box[3] >= 0.98 * H)   # 10.12: box cut by the picture edge
+                    alpha = None
+                    if ground and box is not None and not edge and state == "FOLLOWING" and not cam["drag"]:
+                        import gimbal_follow
+                        alpha = gimbal_follow.feet_angle(box[3], H, g_gf.deg, g_gf.vfov)
                     if hold["on"] and not hold["set"]:     # Gabi's ladder: HOLD THE DISTANCE YOU START AT
-                        if state == "FOLLOWING" and box is not None:
+                        if state == "FOLLOWING" and box is not None and not edge:   # 10.12: a cut box is not a distance
                             hold["hs"].append((box[3] - box[1]) / H)
+                            if alpha is not None:
+                                hold.setdefault("alphas", []).append(alpha)
                         if now - hold["t"] >= HOLD_S and len(hold["hs"]) >= 5:
                             ctl.target_h = float(np.clip(np.median(hold["hs"]), 0.12, 0.80))
                             hold["set"] = True
-                            events.append((round(t, 2), f"HOLD DISTANCE: target height {ctl.target_h:.2f} of the picture"))
-                    yaw, fwd = ctl.step(box, state, W, H)
+                            al = hold.get("alphas") or []
+                            hold["alpha_t"] = float(np.median(al)) if ground and len(al) >= 5 else None
+                            events.append((round(t, 2), f"HOLD DISTANCE: target height {ctl.target_h:.2f} of the picture"
+                                           + (f", feet {hold['alpha_t']:.1f} deg below horizontal (ground plane)"
+                                              if hold.get("alpha_t") else "")))
+                    box_ctl, h_eq = box, None
+                    if ground and hold.get("set") and hold.get("alpha_t") and alpha is not None:
+                        import gimbal_follow
+                        g_r = gimbal_follow.ground_ratio(hold["alpha_t"], alpha)
+                        if g_r is not None:                # same controller, but its "height" now comes from the feet distance
+                            h_eq = ctl.target_h * g_r
+                            ycm = (box[1] + box[3]) / 2
+                            box_ctl = [box[0], ycm - h_eq * H / 2, box[2], ycm + h_eq * H / 2]
+                    yaw, fwd = ctl.step(box_ctl, state, W, H)
                     side = ctl.side
+                    if a.give_up > 0 and a.auto and state == "LOST" and ctl.search_ended:   # 10.12: hover does NOT save battery
+                        if giveup["t"] is None:            # (hover ~ same power as slow flight) -> wait a short time, then land
+                            giveup["t"] = now
+                            events.append((round(t, 2), f"SEARCH TURN DONE, not found: hover-wait {a.give_up:.0f} s"))
+                        elif now - giveup["t"] >= a.give_up and not giveup["go"]:
+                            giveup["go"] = True
+                            events.append((round(t, 2), f"GIVE UP: not found {a.give_up:.0f} s after the search turn - test ended, landing"))
+                    elif state == "FOLLOWING":
+                        giveup["t"] = None
+                    if hold["on"] and not hold["set"]:     # 10.12 BUG FIX: target was 9.0 while measuring -> full forward 2 s
+                        fwd = 0.0
+                    elif edge:                             # 10.12 (pillar): legs/head cut -> height says nothing about distance
+                        fwd = 0.0
+                    elif ground and (h_eq is None or cam["drag"] or now < cam.get("settle_until", 0)):
+                        fwd = 0.0                          # no feet distance / camera moving / picture still ~0.5 s late
+                    h_now = h_eq if ground else ((box[3] - box[1]) / H if (box is not None and state == "FOLLOWING" and not edge) else None)
+                    if now < back_b.get("rec_until", 0):   # 10.12 BUMP RECOVERY: slow forward away from what it hit
+                        fwd = 0.15 if (h_now is None or h_now < 0.6) else 0.0
+                    if fwd < 0 and back_b.get("h0") is None and h_now is not None:
+                        back_b["h0"] = h_now               # user's size when this backing started
+                    elif fwd >= 0 and now >= back_b.get("rec_until", 0):
+                        back_b["h0"] = None
+                    fwd, b_hit = back_limit(back_b, fwd, now)
+                    if b_hit:
+                        h0 = back_b.get("h0")
+                        shrink = (h0 - h_now) / h0 if (h0 and h_now is not None) else None
+                        if shrink is not None and shrink < 0.05:
+                            # backed ~1 s but the user did NOT get smaller -> the drone did not move -> it is stuck behind
+                            back_b["rec_until"] = now + 1.0
+                            back_b["used"] = BACK_MAX + 0.15   # no more backing until it has moved forward again
+                            events.append((round(t, 2), f"BUMP: backed but the user did not get smaller ({h0:.2f} -> {h_now:.2f}) "
+                                                        "- stuck behind, 1 s forward"))
+                            say("Bumped. Moving forward.", alert=True)
+                        else:
+                            events.append((round(t, 2), f"BACK LIMIT: backed {back_b['used']:.2f} stick-s - stop backing"
+                                                        + (f" (user {shrink * 100:.0f} % smaller)" if shrink is not None else "")))
+                            say("Too close. Please step back.", alert=True)
                     if a.overhead and mode == "ABOVE":     # OVERHEAD (8.12): camera straight down -> keep the user in the
                         yaw = fwd = side = 0.0             # middle by flying forward/back + sideways, no turning
                         tgt = box if (state == "FOLLOWING" and box is not None) else None
-                        if (tgt is None and a.turban_steer and tmpl["t"] is not None and fol.last_seen is not None
+                        if tgt is not None and a.turban_first > 0:      # 11.12: remember where (and how big) the user's turban is
+                            tf["last"] = m05.tf_update(tf["last"], (tgt[0] + tgt[2]) / 2 / W, (tgt[1] + tgt[3]) / 2 / H, t,
+                                                       next((ar for b, ar in m05.turban_blobs(fr)
+                                                             if tgt[0] <= (b[0] + b[2]) / 2 <= tgt[2] and tgt[1] <= (b[1] + b[3]) / 2 <= tgt[3]), None))
+                        if (tgt is None and a.turban_steer and a.turban_first > 0 and fol.last_seen is not None
+                                and t - fol.last_seen <= a.turban_first):
+                            tgt, tf["why"] = m05.turban_first(fr, tf["last"], t)   # 11.12: gated: near the PREDICTED spot, same size, nearest clearly wins
+                            if tgt is not None:
+                                steer_src = "turban"
+                                tgt_turban["box"] = tgt
+                                tf["last"] = m05.tf_update(tf["last"], (tgt[0] + tgt[2]) / 2 / W, (tgt[1] + tgt[3]) / 2 / H, t)
+                            elif tf["why"] == "two patches" and t - tf["said"] >= 4.0:
+                                tf["said"] = t                    # two red patches: cannot tell who is the user -> hover + ask
+                                say("Only the user under me, please.", alert=True)
+                                events.append((round(t, 2), "TURBAN FIRST: two turban patches - not steering"))
+                        elif (tgt is None and a.turban_steer and a.turban_first <= 0 and fol.last_seen is not None   # 10.12 (old 10 s rule, ungated)
                                 and t - fol.last_seen <= TURBAN_STEER_S):
                             tgt = m05.turban_blob(fr)          # 9.12 FIX 2: YOLO missed her -> steer on the red turban patch
                             if tgt is not None:                # (only up to TURBAN_STEER_S after she was last seen: a red
                                 steer_src = "turban"           #  object alone can never pull the drone away for long)
+                                tgt_turban["box"] = tgt
                         if tgt is not None:
                             ex = (tgt[0] + tgt[2]) / 2 / W - 0.5      # + = user right of centre -> fly right
                             ey = (tgt[1] + tgt[3]) / 2 / H - 0.5      # + = user low in the picture = behind -> fly back
@@ -529,7 +708,7 @@ def main():
                             cv2.imwrite(str(OUT / f"session_{stamp}_close_{t:06.1f}s_area{big:.2f}.jpg"), fr)   # was ~1 m
                             events.append((round(t, 2), f"CLOSE ALARM biggest box {big:.2f} of the picture"))
                     if a.overhead and mode == "ABOVE":     # 9.12: from above the user leaves the picture fast and the drone
-                        if state == "FOLLOWING" or steer_src:  # cannot search -> ASK her to come back (she cooperates)
+                        if state == "FOLLOWING" or (steer_src and a.turban_send):  # cannot search -> ASK her to come back (10.12: turban steering counts as "seen" only when it is really sent)
                             come_back["since"] = None
                         elif come_back["since"] is None:
                             come_back["since"] = t
@@ -543,19 +722,76 @@ def main():
                         say("Lost you. Hovering.", alert=True)
                     if state == "FOLLOWING":
                         said_lost["on"] = False
-                    if a.hover_only:                       # OVERHEAD (8.12): the drone only holds its own position, no sticks
+                    gf = cam["gf"]
+                    if gf is not None and cam.get("post_t") and now >= cam["post_t"] and not cam["drag"]:
+                        cam["post_t"] = None
+                        try:                               # 10.12: MEASURE each nudge from the picture (never crash the flight)
+                            import gimbal_follow
+                            g_dy, g_resp = gimbal_follow.picture_shift(cam["pre"], fr)
+                            g_meas = gimbal_follow.deg_from_shift(g_dy, H, gf.vfov)
+                            events.append((round(t, 2), f"GIMBAL measured {g_meas:+.1f} deg for {cam['post_step']:+.0f} asked "
+                                                        f"(picture shift {g_dy:+.0f} px, match {g_resp:.2f}"
+                                                        f"{'' if g_resp >= 0.05 else ' - unreliable, people moved'}); "
+                                                        + gf.measured(cam["post_step"], g_meas, g_resp)))
+                        except Exception as e:
+                            events.append((round(t, 2), f"GIMBAL measure error ({e})"))
+                    if gf is not None and mode == "ABOVE" and not cam["drag"] and not low_batt:
+                        try:
+                            g_step = gf.update(now, state, box, H)
+                        except Exception as e:             # never crash the flight for the camera
+                            gf.failed(); g_step = None
+                            events.append((round(t, 2), f"GIMBAL error ({e}) - follow OFF"))
+                        if g_step is not None and touch_lock.acquire(blocking=False):
+                            cam["drag"] = True
+                            cam["pre"] = fr.copy()         # picture before the nudge (measured afterwards)
+                            drone.stop()                   # sticks at zero while the finger drags (no touch conflict)
+
+                            def _nudge(g_step=g_step, g_t=t, g_cy=(box[1] + box[3]) / 2 / H):
+                                try:
+                                    if real:
+                                        import gimbal
+                                        gimbal.tilt_by(g_step, ms=cam.get("ms", 700))
+                                    else:
+                                        time.sleep(0.7)    # simulator: same busy time, no phone
+                                    gf.done(time.perf_counter(), g_step)
+                                    cam["settle_until"] = time.perf_counter() + 1.0   # picture ~0.5 s late after the drag
+                                    if hold["on"] and not hold.get("alpha_t"):   # no ground-plane distance -> measure again
+                                        hold.update(hs=[], t=time.perf_counter(), set=False)
+                                    cam["post_step"], cam["post_t"] = g_step, time.perf_counter() + 0.8   # picture is ~0.5 s late
+                                    if fol.last_box is not None:   # picture moved: move the remembered box too (re-lock)
+                                        dy = g_step * H / gf.vfov
+                                        lb = fol.last_box
+                                        fol.last_box = [lb[0], lb[1] + dy, lb[2], lb[3] + dy]
+                                    events.append((round(g_t, 2), f"GIMBAL nudge {g_step:+.0f} deg -> ~{gf.deg:.0f} deg "
+                                                                  f"(user centre at {g_cy:.2f} of the height)"))
+                                except Exception as e:
+                                    gf.failed()
+                                    events.append((round(g_t, 2), f"GIMBAL drag FAILED ({e}) - follow OFF"))
+                                finally:
+                                    cam["drag"] = False
+                                    touch_lock.release()
+                            threading.Thread(target=_nudge, daemon=True).start()
+                    if a.hover_only or cam["drag"]:     # 10.12: hover while the camera drag runs                       # OVERHEAD (8.12): the drone only holds its own position, no sticks
                         drone.stop()
-                    elif state == "FOLLOWING" or (state in ("UNSURE", "LOST") and yaw):   # LOST yaw only with --search-lost
-                        drone.send_speeds(forward=fwd if state == "FOLLOWING" else 0.0,
-                                          right=side if state == "FOLLOWING" else 0.0, yaw_cw=yaw)
+                    elif (state == "FOLLOWING" or (state in ("UNSURE", "LOST") and yaw)   # LOST yaw only with --search-lost
+                          or (a.turban_send and steer_src == "turban")):              # 10.12: turban steering really sent
+                        f_s, r_s, y_s = stick_out(state, fwd, side, yaw, steer_src, a.turban_send)
+                        drone.send_speeds(forward=f_s, right=r_s, yaw_cw=y_s)
                     else:
                         drone.stop()
-                elif mode in ("DELAY", "SPEED"):
+                elif mode in ("DELAY", "SPEED", "STICK"):
                     act = [p for p in pulses if p[0] <= now < p[0] + p[2]]
                     if act:
-                        yaw = act[0][1]
-                        drone.send_speeds(yaw_cw=yaw)
-                        if pend is None and mode == "DELAY" and now - act[0][0] < 0.05:
+                        ax = act[0][4] if len(act[0]) > 4 else "yaw"
+                        if ax == "fwd":
+                            fwd = act[0][1]
+                        elif ax == "side":
+                            side = act[0][1]
+                        else:
+                            yaw = act[0][1]
+                        drone.send_speeds(forward=fwd, right=side, yaw_cw=yaw)
+                        if pend is None and mode == "DELAY" and act[0][3] not in dl_done:
+                            dl_done.add(act[0][3])         # 10.12 fix: first frame inside the pulse (was: only if < 0.05 s)
                             pend = (act[0], small_grey(fr))
                     else:
                         drone.stop()
@@ -570,17 +806,26 @@ def main():
                             pend = None
                     if pulses and now > pulses[-1][0] + pulses[-1][2] + 1.5:
                         end_step()
+                if running and giveup["go"]:
+                    end_step()
                 if running and secs and now - step_t0 >= secs * a.fast:
                     end_step()
             elif low_batt or frozen:
                 drone.stop()
+                if low_batt and running and a.auto:      # 10.12: low battery ENDS the test -> the auto landing follows
+                    events.append((round(t, 2), f"LOW BATTERY {drone_batt} %: test ended, landing"))
+                    end_step()
             fps = 0.9 * fps + 0.1 / max(1e-3, now - t_prev) if n else 0.0
             t_prev = now
             k_box = boxes.index(box) if box is not None and box in boxes else None          # 7.12: log the scores of the user box
+            light = m05.light_level(fr)                        # 10.12 (Dareen): light + the turban colour really seen, every frame
+            c_box = box if box is not None else (tgt_turban["box"] if steer_src == "turban" else None)
+            c_n, c_h, c_s, c_v = m05.turban_stats(fr, c_box, light)
+            col_row = [c_n, "" if c_h is None else c_h, "" if c_s is None else c_s, "" if c_v is None else c_v, round(light)]
             rows.append([round(t, 2), name, int(running), state, fol.user_id if box is not None else "",
                          *(box or ["", "", "", ""]), round(yaw, 3), round(fwd, 3), round(side, 3), round(fps, 1), drone_batt,
                          round(tsc[k_box], 2) if k_box is not None else "", round(scores[k_box], 2) if k_box is not None else "",
-                         steer_src])
+                         steer_src, *col_row])
             # ---- picture: boxes + guidance
             disp = fr.copy() if a.simple else None              # 8.12: clean screen for the user (the saved video keeps all)
             F.draw(fr, boxes, ids, box, "LOW_BATTERY" if low_batt else ("VIDEO_FROZEN" if frozen else state), fol.user_id, yaw, fwd, fps,
@@ -590,6 +835,8 @@ def main():
             text_lines(fr, ["USER: " + l if i == 0 else "      " + l for i, l in enumerate(wrap(user))], 200, (255, 255, 255))
             if busy["txt"]:
                 text_lines(fr, [busy["txt"]], H - 60, (255, 200, 0), 0.6)
+            text_lines(fr, [f"turban: {c_n} px  hue {c_h if c_h is not None else '-'}  sat {c_s if c_s is not None else '-'}"
+                            f"  val {c_v if c_v is not None else '-'}   light {light:.0f}"], H - 90, (0, 200, 255), 0.6)
             if writer is None:
                 writer = cv2.VideoWriter(str(vpath), cv2.VideoWriter_fourcc(*"mp4v"), VIDEO_FPS, (W, H))
             if raw is not None and rwriter is None:
@@ -615,9 +862,14 @@ def main():
                     msg = (f"TAKE OFF IN {max(0, 10 - el):.0f} s - {T_NEXT}" if OVH_ROOM
                            else f"AUTO: TAKE OFF IN {max(0, 10 - el):.0f} s  (Esc = cancel)")
                     if el < 1:
-                        say(("Taking off in ten seconds. Stand next to the drone." if a.stand else "Taking off in ten seconds. Sit next to the drone.") if OVH_ROOM else
+                        say(("Taking off in ten seconds. Stand back." if a.stand else "Taking off in ten seconds. Sit next to the drone.") if OVH_ROOM else
                             "Taking off in ten seconds. Stand four meters in front of the drone.", beeps=2)
-                    if el >= 10:
+                    if el >= 10 and real and isinstance(drone_batt, (int, float)) and drone_batt < MIN_TAKEOFF_BATT:
+                        # 10.12: a flight started at 38 % hit the 30 % stop after 30 s -> no following, no slide, test wasted
+                        say(f"Battery {drone_batt} percent. Too low to start a test. Change the battery.", alert=True)
+                        events.append((round(t, 2), f"NO TAKE OFF: battery {drone_batt} % < {MIN_TAKEOFF_BATT} %"))
+                        auto.update(phase="", t=now)
+                    elif el >= 10:
                         events.append((round(t, 2), "AUTO take off"))
                         auto_bg(lambda: drone.takeoff(log=print), "take off")
                         auto.update(phase="takeoff", t=now)
@@ -630,8 +882,12 @@ def main():
                     drone.send_speeds(up=0.3)
                     if el >= 1.5:
                         drone.stop()
-                        say("Stay still." if a.hover_only else "Stand alone in front of the drone, face it, stay still.")
-                        auto.update(phase="enrol", t=now)
+                        if a.no_enrol:                         # 10.12: no clothes learning (turban only) -> straight on
+                            events.append((round(t, 2), "NO ENROL (turban only)"))
+                            auto.update(phase="gap", t=now)
+                        else:
+                            say("Stay still." if a.hover_only else "Stay there, face the drone. Learning you.")
+                            auto.update(phase="enrol", t=now)
                 elif ph == "enrol":
                     msg = ("Stay still. Climb starts in a moment." if a.hover_only else
                            f"AUTO: learning the user's clothes ... {max(0, 6 - el):.0f} s (user alone, facing the drone)")
@@ -640,11 +896,15 @@ def main():
                     if el >= 6:
                         say("Got you." if enrol else "Could not learn you. Using the turban only.", beeps=0)
                         auto.update(phase="gap", t=now)
+                elif ph == "gap" and low_batt:             # 10.12: battery low between tests -> land, do not start the next one
+                    say("Battery low. Move out from under the drone. Landing in ten seconds.", alert=True)
+                    events.append((round(t, 2), "LANDING WARNING 10 s (low battery)"))
+                    auto.update(phase="prelanding", t=now)
                 elif ph == "gap":
                     nxt = STEPS[AUTO_STEPS[auto["k"]]][0]
-                    msg = f"AUTO: NEXT {nxt} in {max(0, 5 - el):.0f} s - user get ready"
+                    msg = f"AUTO: NEXT {a.test.upper() if a.test else nxt} in {max(0, 5 - el):.0f} s - user get ready"
                     if el < 1:
-                        say(f"Next: {nxt}. Get ready.", beeps=2)
+                        say(f"Next: test {a.test.upper()[0]} {a.test.upper()[1:]}. Get ready." if a.test else f"Next: {nxt}. Get ready.", beeps=2)   # 11.12: say the LOCKED test name, not the internal step
                     if el >= 5:
                         step = AUTO_STEPS[auto["k"]]
                         if STEPS[step][1] == "ABOVE" and not auto.get("climbed"):
@@ -697,7 +957,7 @@ def main():
                         c["st_last"] = c["st_h"]
                     hs = f"(stickers: ~{c['st_h']:.0f} cm)" if c.get("st_h") is not None else ""
                     msg = (f"CLIMBING... {hs}" if c["win"] is None else
-                           f"BELOW 190 sticker: SPACE.  ABOVE it: D.  LEVEL with it: press K  {hs}")
+                           f"Too low: SPACE (higher).  Too high: D (lower).  Good height: K  {hs}")
                     if c.get("done"):
                         drone.stop()
                         key_space["hit"] = False
@@ -755,10 +1015,11 @@ def main():
                     msg = f"AUTO: {STEPS[step][0]} running"
                     if not running:
                         auto["k"] += 1
-                        if auto["k"] < len(AUTO_STEPS):
+                        if auto["k"] < len(AUTO_STEPS) and not low_batt:   # 10.12: low battery -> no next test, land
                             auto.update(phase="gap", t=now)
                         else:
-                            say("Test done. Move out from under the drone. Landing in ten seconds.", alert=True)
+                            say(("Battery low. " if low_batt else "Test done. ") + ("Move out from under the drone. " if a.above_tilt <= -80
+                                else "Stay back. ") + "Landing in ten seconds.", alert=True)
                             events.append((round(t, 2), "LANDING WARNING 10 s"))
                             auto.update(phase="prelanding", t=now)
                 elif ph == "prelanding":                   # 8.12: the user knows WHEN it lands (and gets out from under it)
@@ -812,6 +1073,14 @@ def main():
                 show = fr
             cv2.imshow("SESSION - SPACE = next step, Esc = end, T = take off, L = land", show)
             key = cv2.waitKey(1) & 0xFF
+            if key == 255 and os.name == "nt":             # 10.12: keys typed in the BLACK console window work too
+                import msvcrt                              # (before: only the video window listened -> Esc "did nothing")
+                if msvcrt.kbhit():
+                    ch = msvcrt.getch()
+                    if ch in (bytes([0]), bytes([224])):          # arrow/function keys: 2 bytes, ignore
+                        msvcrt.getch()
+                    else:
+                        key = ch[0]
             if a.auto_advance and not a.auto and not running and now - (step_t0 or t0) > 3 and step < len(STEPS) - 1:
                 key = 32
             if a.auto_advance and auto["phase"] == "landing" and auto["done"]:
@@ -854,7 +1123,8 @@ def main():
         with open(cpath, "w", newline="") as f:
             w = csv.writer(f)
             w.writerow(["time_s", "step", "running", "state", "user_id", "x1", "y1", "x2", "y2", "yaw", "forward", "side",
-                        "fps", "drone_battery_pct", "turban_score", "user_score", "steer"])
+                        "fps", "drone_battery_pct", "turban_score", "user_score", "steer",
+                        "turban_px", "turban_hue", "turban_sat", "turban_val", "light"])
             w.writerows(rows)
             w.writerow([])
             w.writerow(["EVENTS"])

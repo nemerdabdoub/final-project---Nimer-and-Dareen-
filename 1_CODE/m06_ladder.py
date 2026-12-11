@@ -126,7 +126,7 @@ def steps(rows, events, W, name="STEP TEST"):
 
 
 def main():
-    p = Path(sys.argv[1]) if len(sys.argv) > 1 else max(EV.glob("session_*.csv"), key=lambda q: q.stat().st_mtime)
+    p = Path(sys.argv[1]) if len(sys.argv) > 1 else max((q for q in EV.glob("session_*.csv") if "_SIM" not in q.name), key=lambda q: q.stat().st_mtime)   # 10.12: never a simulator run
     W, H = frame_size(p)
     rows, events = load(p)
     lines = [f"# Gabi's ladder - {p.name}", "", f"Picture {W}x{H}. Measured from the drone log (the side video shows it from outside).", ""]
