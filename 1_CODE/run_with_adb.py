@@ -14,6 +14,10 @@ if os.path.exists(GPU_PY) and os.path.normcase(os.path.abspath(sys.executable)) 
     import subprocess
     print("run_with_adb: switching to the GPU python (venvs\\gpu) ...")
     sys.exit(subprocess.call([GPU_PY, os.path.abspath(__file__)] + sys.argv[1:]))
+if "--fullscreen" in sys.argv:                             # 11.12: DJI Fly in full screen -> settings_fullscreen.txt everywhere
+    sys.argv.remove("--fullscreen")
+    os.environ["DJI_LAYOUT"] = "fullscreen"
+    print("run_with_adb: FULL SCREEN layout (settings_fullscreen.txt)")
 os.environ["PATH"] = HERE + os.pathsep + os.environ.get("PATH", "")
 os.chdir(HERE)
 sys.path.insert(0, HERE)

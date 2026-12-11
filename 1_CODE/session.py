@@ -232,6 +232,8 @@ def main():
     ap.add_argument("--lock-under", action="store_true", help="9.12: from above, lock on the person right under the drone at the test start (first 10 s; waits if 2 people are in the middle)")
     ap.add_argument("--turban-steer", action="store_true", help="9.12 FIX 2: from above, steer on the red turban patch when YOLO gives no box (max 10 s)")
     ap.add_argument("--no-enrol", action="store_true", help="10.12: skip the 6 s clothes learning after take-off (from above the turban decides; saves battery)")
+    ap.add_argument("--layout", default="", choices=["", "portrait", "fullscreen"],
+                    help="11.12: the test needs DJI Fly in this layout - the voice asks for it and take-off waits until the phone shows it")
     ap.add_argument("--test", default="", help="11.12 LOCKED TEST id (A1-A6): seconds, pilot/user words and voice cues come from test_set.py (one source)")
     ap.add_argument("--turban-first", type=float, default=0.0, help="11.12: from above, steer on the turban patch for up to N s after YOLO last had the user (instead of 10 s), ONLY if it is the one turban-sized patch, near the last position and the same size (m05.turban_first). 0 = off (old 10 s rule). Needs --turban-steer.")
     ap.add_argument("--turban-send", action="store_true", help="10.12 FIX: really SEND the from-above turban steering to the drone (before, the send line passed side/forward only when FOLLOWING, so turban steering never moved the drone) + keep the come-back prompt while it steers. OFF by default.")
@@ -270,7 +272,7 @@ def main():
                               "and stops. Esc = stop.", st[4])
     if a.test:                                                # 11.12 locked test set: ONE source for words + timing
         import test_set as TS
-        _m, base, sec, pilot, user, cues, _f = TS.TESTS[a.test.upper()]
+        _m, base, sec, pilot, user, cues, _f = TS.TESTS[TS.base_id(a.test)]
         for i_s, st in enumerate(STEPS):
             if st[0] == base:
                 STEPS[i_s] = (base, st[1], sec, pilot, user)
@@ -296,6 +298,7 @@ def main():
     fol, ctl = F.Follower(veto=a.veto or None), None
     fps, t_prev, n = 0.0, time.perf_counter(), 0
     drone_batt, low_batt = "", False
+    drone_h = ""                                       # 11.12: H (m) from the full-screen text, "" in portrait
     said_lost = {"on": False}
     # AUTO TILT (7.12, off by default, --auto-tilt): camera tilts in 8-degree STEPS when the user sits too low in the picture
     # (drone above her) or her head is cut at the top, for >= 1.5 s; one step at a time, 4 s apart, angle kept in -60..+10
@@ -554,6 +557,9 @@ def main():
             if real and n % 30 == 0:
                 try:
                     pb = drone.battery_percent()
+                    h_now = drone.height() if hasattr(drone, "height") else None    # 11.12: full screen only
+                    if h_now is not None:
+                        drone_h = h_now
                     if pb is not None:
                         drone_batt = pb
                         if pb <= a.low_battery and not low_batt:
@@ -826,7 +832,7 @@ def main():
             c_n, c_h, c_s, c_v = m05.turban_stats(fr, c_box, light)
             col_row = [c_n, "" if c_h is None else c_h, "" if c_s is None else c_s, "" if c_v is None else c_v, round(light)]
             rows.append([round(t, 2), name, int(running), state, fol.user_id if box is not None else "",
-                         *(box or ["", "", "", ""]), round(yaw, 3), round(fwd, 3), round(side, 3), round(fps, 1), drone_batt,
+                         *(box or ["", "", "", ""]), round(yaw, 3), round(fwd, 3), round(side, 3), round(fps, 1), drone_batt, drone_h,
                          round(tsc[k_box], 2) if k_box is not None else "", round(scores[k_box], 2) if k_box is not None else "",
                          steer_src, *col_row])
             # ---- picture: boxes + guidance
@@ -867,7 +873,22 @@ def main():
                     if el < 1:
                         say(("Taking off in ten seconds. Stand back." if a.stand else "Taking off in ten seconds. Sit next to the drone.") if OVH_ROOM else
                             "Taking off in ten seconds. Stand four meters in front of the drone.", beeps=2)
-                    if el >= 10 and real and isinstance(drone_batt, (int, float)) and drone_batt < MIN_TAKEOFF_BATT:
+                    lay_bad = None
+                    if real and a.layout:                      # 11.12: right DJI Fly layout before take-off (A?F = full screen)
+                        try:
+                            scr = drone.screen()
+                            if scr is not None and (scr.shape[1] > scr.shape[0]) != (a.layout == "fullscreen"):
+                                lay_bad = "FULL SCREEN" if a.layout == "fullscreen" else "NORMAL (portrait) view"
+                        except Exception:
+                            pass
+                    if el >= 9 and lay_bad:
+                        if now - auto.get("lay_said", 0) > 6:
+                            auto["lay_said"] = now
+                            say(f"Put DJI Fly in {lay_bad} now. I wait.", alert=True)
+                            events.append((round(t, 2), f"WAITING for DJI Fly layout {a.layout}"))
+                        msg = f"PUT DJI FLY IN {lay_bad} - take-off waits"
+                        auto["t"] = now - 9                         # hold the countdown at 1 s until the phone matches
+                    elif el >= 10 and real and isinstance(drone_batt, (int, float)) and drone_batt < MIN_TAKEOFF_BATT:
                         # 10.12: a flight started at 38 % hit the 30 % stop after 30 s -> no following, no slide, test wasted
                         say(f"Battery {drone_batt} percent. Too low to start a test. Change the battery.", alert=True)
                         events.append((round(t, 2), f"NO TAKE OFF: battery {drone_batt} % < {MIN_TAKEOFF_BATT} %"))
@@ -907,7 +928,7 @@ def main():
                     nxt = STEPS[AUTO_STEPS[auto["k"]]][0]
                     msg = f"AUTO: NEXT {a.test.upper() if a.test else nxt} in {max(0, 5 - el):.0f} s - user get ready"
                     if el < 1:
-                        say(f"Next: test {a.test.upper()[0]} {a.test.upper()[1:]}. Get ready." if a.test else f"Next: {nxt}. Get ready.", beeps=2)   # 11.12: say the LOCKED test name, not the internal step
+                        say(f"Next: test {a.test.upper()[0]} {a.test.upper()[1:].replace('F', ', full screen')}. Get ready." if a.test else f"Next: {nxt}. Get ready.", beeps=2)   # 11.12: say the LOCKED test name, not the internal step
                     if el >= 5:
                         step = AUTO_STEPS[auto["k"]]
                         if STEPS[step][1] == "ABOVE" and not auto.get("climbed"):
@@ -1126,7 +1147,7 @@ def main():
         with open(cpath, "w", newline="") as f:
             w = csv.writer(f)
             w.writerow(["time_s", "step", "running", "state", "user_id", "x1", "y1", "x2", "y2", "yaw", "forward", "side",
-                        "fps", "drone_battery_pct", "turban_score", "user_score", "steer",
+                        "fps", "drone_battery_pct", "drone_H_m", "turban_score", "user_score", "steer",
                         "turban_px", "turban_hue", "turban_sat", "turban_val", "light"])
             w.writerows(rows)
             w.writerow([])

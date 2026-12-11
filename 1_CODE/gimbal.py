@@ -24,6 +24,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ADB = os.path.join(HERE, "adb.exe")
 HANDLE_X, HANDLE_Y = 55, 536        # portrait layout, phone pixels
 PX_PER_DEG = 11.4
+if os.environ.get("DJI_LAYOUT", "").lower() == "fullscreen":   # 11.12 MEASURED in full screen (--gimbal): 150 px = 15 deg
+    HANDLE_X, HANDLE_Y, PX_PER_DEG = 186, 540, 10.0             # drags start ON the handle; < ~30 px does nothing (dead zone)
 MAX_DRAG = 285                      # one drag at a time (stays on the screen)
 MIN_DEG, MAX_DEG = -90, 50
 

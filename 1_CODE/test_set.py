@@ -106,9 +106,27 @@ def check():
     return bad
 
 
+def base_id(tid):
+    """11.12: 'A2F' = test A2 flown with DJI Fly in FULL SCREEN (same words, seconds, PASS numbers) -> 'A2'"""
+    tid = tid.upper()
+    return tid[:-1] if tid.endswith("F") and tid[:-1] in TESTS else tid
+
+
 def command(tid, extra=""):
-    menu, base, sec, pilot, user, cues, flags = TESTS[tid]
-    return f'"{PY}" run_with_adb.py session.py {BEST} {flags} --only "{base}" --test {tid} {extra}'.replace("  ", " ")
+    tid = tid.upper()
+    menu, base, sec, pilot, user, cues, flags = TESTS[base_id(tid)]
+    lay = "fullscreen" if tid != base_id(tid) else "portrait"
+    return f'"{PY}" run_with_adb.py session.py {BEST} {flags} --only "{base}" --test {tid} --layout {lay} {extra}'.replace("  ", " ")
+
+
+def auto_results():
+    """11.12 (Dareen: 'do it automatically'): after every test -> day table (m06_ladder) + losses/AUTO-HELPED (track_metrics)."""
+    for script in ("m06_ladder.py", "track_metrics.py"):
+        try:
+            out = subprocess.run([PY, os.path.join(HERE, script)], capture_output=True, text=True, timeout=300, cwd=HERE).stdout
+            print(f"\n===== {script} =====\n" + "\n".join(out.strip().splitlines()[-12:]))
+        except Exception as e:
+            print(f"{script} did not run: {e}")
 
 
 def main():
@@ -131,7 +149,7 @@ def main():
             sys.exit(1)
     if a.run:
         tid = a.run.upper()
-        if tid not in TESTS:
+        if base_id(tid) not in TESTS:
             sys.exit(f"unknown test {tid}; tests: {', '.join(TESTS)}")
         bad = check()
         if bad:
@@ -140,7 +158,9 @@ def main():
         print(cmd)
         if not a.dry:
             os.chdir(HERE)
-            sys.exit(subprocess.call(cmd, shell=True))
+            rc = subprocess.call(cmd, shell=True)
+            auto_results()
+            sys.exit(rc)
 
 
 if __name__ == "__main__":

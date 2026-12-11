@@ -48,6 +48,7 @@ def frame_size(csv_path):
 
 def load(path):
     rows, events, in_ev = [], [], False
+    i_turb = 14                                   # 11.12: column found by NAME (session.py added drone_H_m before it)
     with open(path, newline="") as f:
         for r in csv.reader(f):
             if not r:
@@ -60,6 +61,7 @@ def load(path):
                     events.append((float(r[0]), r[1]))
                 continue
             if r[0] == "time_s":
+                i_turb = r.index("turban_score") if "turban_score" in r else 14
                 continue
             try:
                 rows.append(dict(t=float(r[0]), step=r[1], running=r[2] == "1", state=r[3],
@@ -67,7 +69,7 @@ def load(path):
                                  yaw=float(r[9] or 0), fwd=float(r[10] or 0), side=float(r[11] or 0),
                                  fps=float(r[12]) if len(r) > 12 and r[12] else None,
                                  batt=float(r[13]) if len(r) > 13 and r[13] else None,
-                                 turban=float(r[14]) if len(r) > 14 and r[14] else None))
+                                 turban=float(r[i_turb]) if len(r) > i_turb and r[i_turb] else None))
             except ValueError:
                 break
     return rows, events

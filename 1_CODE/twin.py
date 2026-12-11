@@ -145,6 +145,35 @@ class TeamBCtl:
         return self.yaw, 0.0
 
 
+class SwipeCtl:
+    """11.12: ONE-SWIPE-AT-A-TIME control (the simple phone-control method: one 'adb shell input swipe' per move).
+    Numbers MEASURED by us on 11.12 (C6, control_compare.py, 10 swipes vs 10 of ours, same stick 0.3 for 0.6 s): a swipe turns
+    7.3 deg +- 4.4 and only 5/10 went the right way, ours 14.5 +- 3.4, 10/10. Modelled as: a move starts when the user is off
+    centre (> enter); it holds stick 0.3 for 0.6 s with probability 0.5 (else nothing happens), then ~0.3 s adb start-up gap
+    before the next swipe. Fixed random seed -> repeatable. Compares the STICK METHOD only."""
+
+    def __init__(self, enter=0.15, stick=0.30, hold=0.6, gap=0.3, p_ok=0.5, seed=11):
+        self.enter, self.stick, self.hold, self.gap, self.p_ok = enter, stick, hold, gap, p_ok
+        self.rng = np.random.default_rng(seed)
+        self.t_end = -1.0
+        self.out = 0.0
+        self.yaw = self.side = self.fwd = 0.0
+
+    def step(self, box, state, W, H, now=0.0):
+        if now < self.t_end:                                   # a swipe cannot be stopped once sent
+            self.yaw = self.out if now < self.t_end - self.gap else 0.0
+            return self.yaw, 0.0
+        self.out = self.yaw = 0.0
+        if state != "FOLLOWING" or box is None:
+            return 0.0, 0.0
+        e = ((box[0] + box[2]) / 2 - W / 2) / (W / 2)
+        if abs(e) > self.enter:
+            self.t_end = now + self.hold + self.gap
+            self.out = (self.stick if e > 0 else -self.stick) if self.rng.random() < self.p_ok else 0.0
+            self.yaw = self.out
+        return self.yaw, 0.0
+
+
 def make_ctl(s, W):
     """controller by name (10.12): ours (flight P/PD), ours_dz (+ dead-zone compensation), zoneA, zoneM, teamB"""
     kind = s.get("ctl", "ours")
@@ -156,6 +185,8 @@ def make_ctl(s, W):
                             zone=(s.get("zone_enter", 0.30), s.get("zone_exit", 0.12), s.get("zone_stick", 0.20)))
     if kind == "teamB":
         return TeamBCtl()
+    if kind == "swipe":
+        return SwipeCtl()
     return F.Controller(s["max_yaw"], False, s["predict"], s["delay"], s["yaw_rate"], use_side=s["side"], edge_extra=s.get("edge_extra", 0.0),
                         kd=s.get("kd", 0.0), smooth=s.get("smooth", 0.0), search_s=F.SEARCH_FULL_S if s.get("search_lost") else 0.0)
 
@@ -339,7 +370,7 @@ def main():
     ap.add_argument("--out", default="", help="CSV name in 3_EVIDENCE/twin")
     ap.add_argument("--labels", default="", help="hand-label folder (YOLO txt) -> count right / wrong person")
     ap.add_argument("--show", action="store_true")
-    ap.add_argument("--ctl", default="ours", choices=["ours", "ours_dz", "zoneA", "zoneM", "teamB"], help="controller (10.12)")
+    ap.add_argument("--ctl", default="ours", choices=["ours", "ours_dz", "zoneA", "zoneM", "teamB", "swipe"], help="controller (10.12)")
     ap.add_argument("--curve", default="linear", choices=list(STICK_CURVE), help="stick -> turn rate: linear (old) / measured10 (dead zone, HFOV 82) / measured11 (same, MEASURED f 690)")
     ap.add_argument("--dz", type=float, default=0.17, help="dead-zone edge for --ctl ours_dz")
     ap.add_argument("--veto", type=float, default=0.0, help="11.12 score veto threshold (0 = off)")
@@ -400,7 +431,8 @@ def main():
         tries = [dict(base, show=False, curve="linear", ctl="ours"),          # what the old twin believed
                  dict(b, ctl="ours"), dict(b, ctl="ours_dz"), dict(b, ctl="teamB"), dict(b, ctl="zoneA"),
                  dict(b, ctl="zoneM", zone_enter=0.30, zone_exit=0.12, zone_stick=0.20),
-                 dict(b, ctl="zoneM", zone_enter=0.25, zone_exit=0.15, zone_stick=0.25)]
+                 dict(b, ctl="zoneM", zone_enter=0.25, zone_exit=0.15, zone_stick=0.25),
+                 dict(b, ctl="swipe")]                                               # 11.12: one swipe at a time (measured C6)
     if a.sweep_veto:
         tries = [dict(base, show=False, veto=v) for v in (0.0, 0.20, 0.25, 0.30)]
     if a.sweep_relock:

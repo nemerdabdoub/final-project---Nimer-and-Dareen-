@@ -19,6 +19,7 @@ WHAT CHANGED IN v5.1 (battery) AND v5
   Tested on the real drone: starting it, get_frame(), close(), take-off from code, landing from code (7.11).
   The screen checks (Take Off circle / joysticks / pop-up) were tested on saved screenshots of your phone.
 """
+import os
 import time
 
 import cv2
@@ -30,9 +31,54 @@ from force_land import requested as force_land_requested, clear as force_land_cl
 
 
 class Drone:
-    def __init__(self, settings_file="settings.txt", device=None):
+    def __init__(self, settings_file=None, device=None):
+        if settings_file is None:   # 11.12: ONE switch for every script: DJI_LAYOUT=fullscreen (run_with_adb.py --fullscreen)
+            settings_file = "settings_fullscreen.txt" if os.environ.get("DJI_LAYOUT", "").lower() == "fullscreen" else "settings.txt"
         self._neo = DJIneo.DJIneo(device=device, settingsFile=settings_file)
         self._last_frame_time = None
+        self._apply_layout()
+
+    def _apply_layout(self):
+        """11.12: FULL SCREEN layout (phone sideways, 2280 x 1080) when the settings say LAYOUT = fullscreen
+        (settings_fullscreen.txt). Portrait (settings.txt) works exactly as before."""
+        st = self._neo._settings
+        self.fullscreen = str(st.get("LAYOUT", "portrait")).strip().lower() == "fullscreen"
+        if self.fullscreen:
+            self.RING_CENTER = (1831.5, 62.7)        # MEASURED 11.12 (circle fit, 3 frames): same ring size as portrait
+            self.RING_REGION = (0, 130, 1500, 2000)  # top, bottom, left, right: ring + flight timer
+        else:
+            self.RING_CENTER = Drone.RING_CENTER
+            self.RING_REGION = Drone.RING_REGION
+        self._crop_lr = (int(st["VIDEO_LEFT"]), int(st["VIDEO_RIGHT"])) if "VIDEO_LEFT" in st and "VIDEO_RIGHT" in st else None
+        self._mask = None
+        if self.fullscreen:      # 11.12: grey over the app's buttons inside the picture (red record button, battery ring, red X)
+            mp = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fs_overlay_mask.png")
+            m = cv2.imread(mp, cv2.IMREAD_GRAYSCALE)
+            self._mask = None if m is None else m > 0
+        try:                                         # the camera-tilt handle sits elsewhere in full screen
+            import gimbal
+            gimbal.HANDLE_X, gimbal.HANDLE_Y, gimbal.PX_PER_DEG = (186, 540, 10.0) if self.fullscreen else (55, 536, 11.4)
+        except Exception:
+            pass
+
+    def auto_layout(self, frame=None):
+        """11.12 (Dareen: 'make it autonomous'): look at the phone. If DJI Fly is in the OTHER layout than the settings,
+        release the sticks and load the matching settings file - no human step. Returns a message if it switched, else None."""
+        frame = self.screen() if frame is None else frame
+        if frame is None or self.layout_problem(frame) is None:
+            return None
+        want_full = frame.shape[1] > frame.shape[0]
+        self._neo.move(0.0, 0.0, 0.0, 0.0)           # sticks released before the stick positions change
+        here = os.path.dirname(os.path.abspath(__file__))
+        new = self._neo._DJIneo__parse_settings(os.path.join(here, "settings_fullscreen.txt" if want_full else "settings.txt"))
+        for k in DJIneo.DJIneo.__REQUIRED_KEYS__:
+            new[k] = int(new[k])
+        self._neo._settings.clear()
+        self._neo._settings.update(new)
+        self._apply_layout()
+        msg = f"phone is in {'FULL SCREEN' if want_full else 'PORTRAIT'} -> switched to {'settings_fullscreen.txt' if want_full else 'settings.txt'}"
+        print("[layout] " + msg, flush=True)
+        return msg
 
     # ---- the drone battery, read from the ring in the top bar ---------------
     RING_CENTER = (758.0, 171.5)          # centre of the battery ring on this phone (1080 x 2280)
@@ -124,13 +170,68 @@ class Drone:
         return float(frame[y - 6:y + 7, x - 6:x + 7].mean())
 
     def _screen_ok(self, frame):
-        return frame is not None and frame.shape[0] >= 1570 and frame.shape[1] >= 960
+        if frame is None:
+            return False
+        if self.fullscreen:
+            return frame.shape[1] >= 2000 and frame.shape[0] >= 1000
+        return frame.shape[0] >= 1570 and frame.shape[1] >= 960
+
+    def layout_problem(self, frame=None):
+        """11.12 SAFETY: the stick positions come from the settings file. If the phone is in the OTHER layout (portrait vs full
+        screen), every stick touch lands in the wrong place. Returns a text if they do not match, else None."""
+        frame = self.screen() if frame is None else frame
+        if frame is None:
+            return None
+        h, w = frame.shape[:2]
+        if self.fullscreen and h > w:
+            return "the phone is in PORTRAIT but the settings are FULL SCREEN - turn DJI Fly to full screen or run without --fullscreen"
+        if not self.fullscreen and w > h:
+            return "the phone is in FULL SCREEN but the settings are PORTRAIT - leave full screen or run with --fullscreen"
+        return None
+
+    # ---- full screen (11.12): spots MEASURED on the 11.12 screen recordings (fs_ref frames in 3_EVIDENCE/2026-12-11) ----
+    FS_ARROWS = ((1790, 644), (1790, 954), (1636, 796), (1944, 796))  # white arrows of the right stick (only in the air)
+    FS_ICON = (432, 222)                                               # Take Off / Land icon (white glyph); yellow while its box is open
+    FS_BOX = ((900, 300), (900, 820))                                  # inside the dark Take Off / Land box
+    FS_HOLD = (1195, 410)                                              # big circle of both boxes (Take Off 434, Land 394, r 147)
+
+    def _white(self, frame, x, y, r=20):
+        p = frame[y - r:y + r, x - r:x + r]
+        return float((p.min(2) > 215).mean())
+
+    def _fs_arrows(self, frame):
+        return sum(0.15 <= self._white(frame, x, y) <= 0.60 for x, y in self.FS_ARROWS)
+
+    def _dimmed(self, frame):
+        return float((cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) < 70).mean()) >= 0.80
+
+    def _fs_box(self, frame):
+        """the dark Take Off / Land box with its big circle (screen NOT dimmed around it)"""
+        for x, y in self.FS_BOX:
+            b, g, r = frame[y - 6:y + 7, x - 6:x + 7].reshape(-1, 3).mean(0)
+            if not (22 <= g <= 60 and abs(b - r) < 12):
+                return False
+        # the big circle is GREY (~140; white only where the finger dot is) -> a spot in its lower half, inside both circles
+        return self._patch(frame, 1195, 480) >= 110 and not self._dimmed(frame)
+
+    def landed_screen(self, frame=None):
+        """after a landing: portrait = the Take Off circle is back; full screen = the stick arrows are gone (the dark-light
+        banner can hide the icon after landing, so the icon is not needed here). None: unreadable."""
+        frame = self.screen() if frame is None else frame
+        if not self._screen_ok(frame):
+            return None
+        if not self.fullscreen:
+            return self.on_ground_ready(frame)
+        return self._fs_arrows(frame) == 0 and not self._dimmed(frame) and not self._fs_box(frame)
 
     def on_ground_ready(self, frame=None):
         """True: the Take Off circle is showing. False: it is not. None: the screen cannot be read."""
         frame = self.screen() if frame is None else frame
         if not self._screen_ok(frame):
             return None
+        if self.fullscreen:
+            return (self._fs_arrows(frame) == 0 and not self._dimmed(frame) and not self._fs_box(frame)
+                    and 0.12 <= self._white(frame, *self.FS_ICON, r=22) <= 0.45)
         inside = all(self._patch(frame, x, y) >= 250 for x, y in self.GROUND_POINTS)
         outside = all(self._patch(frame, x, y) < 250 for x, y in self.GROUND_OUTSIDE)      # a plain white page must not count
         return inside and outside
@@ -140,6 +241,8 @@ class Drone:
         frame = self.screen() if frame is None else frame
         if not self._screen_ok(frame):
             return None
+        if self.fullscreen:
+            return self._fs_arrows(frame) >= 3
         return all(150 <= self._patch(frame, x, y) < 232 for x, y in self.FLIGHT_POINTS)
 
     # ---- 1. take off / 2. land ------------------------------------------
@@ -147,6 +250,10 @@ class Drone:
         """Wait for the Take Off circle (and SAY what the phone shows while waiting), press and hold it, check that the joysticks
         appear, retry once. Returns what happened."""
         self.stop()
+        self.auto_layout()
+        bad = self.layout_problem()
+        if bad:
+            return "NOT STARTED (nothing pressed): " + bad
         t0 = time.time()
         ready = self.on_ground_ready()
         while ready is None and time.time() - t0 < 3.0:            # no picture yet: give it up to 3 s
@@ -164,7 +271,15 @@ class Drone:
                 return ("NOT STARTED: DJI Fly is not showing the Take Off circle. The phone shows: " + self.describe_screen() +
                         ". Nothing was pressed. Fix the phone screen (Manual Control, 'Takeoff permitted') and run it again.")
         for attempt in range(1, tries + 1):
-            self._neo.takeoff()                                    # press and hold the Take Off button (3 s)
+            if self.fullscreen:                                    # 11.12: tap the icon -> dark box -> HOLD the big circle
+                st = self._neo._settings
+                self._hold(int(st["TAKEOFF_X"]), int(st["TAKEOFF_Y"]), 0.3)
+                t_box = time.time() + 3.0
+                while time.time() < t_box and not self.land_confirm_visible():
+                    time.sleep(0.3)
+                self._hold(int(st.get("TAKEOFF_HOLD_X", 1196)), int(st.get("TAKEOFF_HOLD_Y", 434)), 3.5)
+            else:
+                self._neo.takeoff()                                # press and hold the Take Off button (3 s)
             if ready is None:
                 return "take-off button pressed (the screen could not be read, so it was not checked)"
             end = time.time() + verify
@@ -195,7 +310,7 @@ class Drone:
     def popup_visible(self, frame=None):
         """True if the dark 'safe to land?' pop-up is on the screen."""
         frame = self.screen() if frame is None else frame
-        if frame is None:
+        if frame is None or self.fullscreen:      # full screen: modal_popup() handles every pop-up
             return False
         h, w = frame.shape[:2]
         for x, y in self.POPUP_POINTS:
@@ -254,6 +369,10 @@ class Drone:
         frame = self.screen() if frame is None else frame
         if not self._screen_ok(frame):
             return None
+        if self.fullscreen:        # 11.12: full screen has no STOP screen; a red X 'Tap to cancel landing' top-left instead
+            x, y = int(self._neo._settings.get("LAND_CANCEL_X", 427)), int(self._neo._settings.get("LAND_CANCEL_Y", 214))
+            b, g, r = (float(v) for v in frame[y - 6:y + 7, x - 6:x + 7].reshape(-1, 3).mean(0))
+            return r > 190 and r > 1.3 * g and r > 1.3 * b
         for x, y in self.STOP_POINTS:
             b, g, r = (float(v) for v in frame[y - 6:y + 7, x - 6:x + 7].reshape(-1, 3).mean(0))   # frames are BGR
             if not (r > 70 and r > 2.5 * g and r > 2.5 * b):
@@ -268,6 +387,8 @@ class Drone:
         frame = self.screen() if frame is None else frame
         if not self._screen_ok(frame):
             return None
+        if self.fullscreen:
+            return self._fs_box(frame)
         inside = all(self._patch(frame, x, y) >= 252 for x, y in self.CONFIRM_POINTS)
         outside = all(self._patch(frame, x, y) < 250 for x, y in self.CONFIRM_OUTSIDE)
         return inside and outside
@@ -292,6 +413,7 @@ class Drone:
         appear: tap OK only if it does. Finally check that the red STOP screen (landing started) appeared.
         Returns a short text saying exactly what happened."""
         self.stop()
+        self.auto_layout()
         s = self._neo._settings
         self._hold(int(s["LAND_X"]), int(s["LAND_Y"]), 0.3)                       # step 1: short tap
         readable, seen = True, False
@@ -308,14 +430,16 @@ class Drone:
                 break
         if readable and not seen:
             return "the Land confirmation screen did not appear after the tap - nothing else was pressed. Hold Land by hand"
-        bx = int(s.get("LAND_HOLD_X", 540))
-        by = int(s.get("LAND_HOLD_Y", 1322))
+        bx = int(s.get("LAND_HOLD_X", self.FS_HOLD[0] if self.fullscreen else 540))
+        by = int(s.get("LAND_HOLD_Y", self.FS_HOLD[1] if self.fullscreen else 1322))
         self._hold(bx, by, hold_big)                                              # step 2: hold the big Land circle
         # now watch the screen closely (every 0.15 s, up to 8 s): at 0.6 m the whole descent lasts only 1-2 seconds
         popup_text, taps, last_mp = "no pop-up seen", 0, None
         saw_stop = saw_ground = False
+        landed_n = 0
+        refused_after_stop = False
         unreadable = False
-        t_end = time.time() + 14.0   # 8.12: shiny hall floor -> DJI asks 'safe to land?' again and again
+        t_end = time.time() + 20.0   # 8.12: shiny hall floor -> DJI asks 'safe to land?' again and again; 11.12: up to touch-down
         while time.time() < t_end:
             time.sleep(0.15)
             frame = self.screen()
@@ -328,7 +452,7 @@ class Drone:
                     import cv2, os
                     dd = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "3_EVIDENCE", time.strftime("%Y-%m-%d"), "land_debug")
                     os.makedirs(dd, exist_ok=True)
-                    cv2.imwrite(os.path.join(dd, time.strftime("%H%M%S_") + f"{int(time.time() * 10) % 10}.jpg"), cv2.resize(frame, (540, 1140)))
+                    cv2.imwrite(os.path.join(dd, time.strftime("%H%M%S_") + f"{int(time.time() * 10) % 10}.jpg"), cv2.resize(frame, (frame.shape[1] // 2, frame.shape[0] // 2)))
                 except Exception:
                     pass
             mp = self.modal_popup(frame) if taps < 4 else None
@@ -350,18 +474,23 @@ class Drone:
                 popup_text = f"pop-up seen, tapped OK x{taps}"
                 continue
             if self.stop_screen_visible(frame):
-                saw_stop = True
-                break
-            if self.on_ground_ready(frame):                                       # the Take Off circle is back: already landed
+                saw_stop = True      # 11.12: do NOT stop watching - DJI showed 'landing started' and THEN refused (recording)
+                refused_after_stop = False
+                continue
+            if saw_stop and mp is not None:
+                refused_after_stop = True
+            landed_n = landed_n + 1 if self.landed_screen(frame) else 0           # 11.12: 3 checks in a row (~0.5 s) - pop-up
+            if landed_n >= 3:                                                     # fade frames looked 'landed' for one frame
                 saw_ground = True
                 break
         if unreadable:
             return popup_text + "; (the screen cannot be read, so the start of the landing was not checked)"
-        if saw_stop:
-            return popup_text + "; LANDING STARTED (STOP screen seen)"
         if saw_ground:
-            return popup_text + "; LANDED already (the Take Off circle is back)"
-        return popup_text + "; NO LANDING STARTED within 8 s - hold Land by hand now"
+            return popup_text + ("; LANDED (landing screen seen, then on the ground)" if saw_stop else
+                                 "; LANDED (on the ground - the landing screen was too short to see)")
+        if saw_stop and not refused_after_stop and "pop-up seen" not in popup_text:
+            return popup_text + "; LANDING STARTED (still descending after 20 s - watch it)"
+        return popup_text + "; NO LANDING STARTED - DJI refused or nothing happened - hold Land by hand now"
 
     # ---- FORCE LAND (Nimer 25.11): /force_land or FORCE_LAND.bat creates the file 1_CODE/FORCE_LAND. Every running script
     # checks it here on each frame / command: sticks released, landing started, and all later stick commands are ignored.
@@ -399,10 +528,30 @@ class Drone:
     def get_frame(self):
         """Latest video frame (numpy BGR image) or None if not ready."""
         self._check_force_land()
+        self.auto_layout()                     # 11.12: phone turned between portrait / full screen -> follow it by itself
         frame = self._neo.getFrame()
+        if frame is not None and self._crop_lr is not None:     # full screen: cut the black side edges (lab code cuts rows only)
+            frame = frame[:, self._crop_lr[0]:self._crop_lr[1]].copy()
+            if self._mask is not None:
+                if self._mask.shape != frame.shape[:2]:
+                    self._mask = cv2.resize(self._mask.astype("uint8"), (frame.shape[1], frame.shape[0]), interpolation=cv2.INTER_NEAREST) > 0
+                frame[self._mask] = 128          # grey: saturation 0 -> never turban colour; 10.5 % of the picture
         if frame is not None:
             self._last_frame_time = time.time()
         return frame
+
+    def height(self):
+        """11.12: drone height H in metres read from the FULL-SCREEN DJI Fly text (Windows OCR, ~50-80 ms; 93/98 = 95 % reads
+        on the 11.12 recordings). H = above the TAKE-OFF point. None in portrait (no H there) or when unreadable."""
+        if not self.fullscreen:
+            return None
+        if getattr(self, "_hr", None) is None:
+            try:
+                from h_reader import HReader
+                self._hr = HReader()
+            except Exception:
+                self._hr = False
+        return self._hr.read(self.screen()) if self._hr else None
 
     # ---- 5. get state ---------------------------------------------------
     def get_state(self):

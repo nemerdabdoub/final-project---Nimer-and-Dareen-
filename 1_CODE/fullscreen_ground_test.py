@@ -30,7 +30,7 @@ HANDLE_X, HANDLE_Y = 186, 540   # landscape camera-tilt handle ( ^ = v ) left of
 L_X, L_Y, R_X, R_Y, RAD = 600, 798, 1790, 798, 205
 try:                                                     # 11.12: read the spots from settings_fullscreen.txt if present
     _S = {k.strip(): int(v.split("#")[0]) for k, v in (l.split("=", 1) for l in open("settings_fullscreen.txt", encoding="utf-8")
-          if "=" in l and not l.lstrip().startswith("#"))}
+          if "=" in l and not l.lstrip().startswith("#")) if v.split("#")[0].strip().lstrip("-").isdigit()}
     L_X, L_Y, R_X, R_Y, RAD = (_S["JOYSTICK_LEFT_X"], _S["JOYSTICK_LEFT_Y"], _S["JOYSTICK_RIGHT_X"], _S["JOYSTICK_RIGHT_Y"],
                                _S["JOYSTICK_RADIUS"])
 except (OSError, KeyError, ValueError):

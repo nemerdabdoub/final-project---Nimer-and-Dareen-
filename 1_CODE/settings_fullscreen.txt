@@ -1,10 +1,11 @@
 # settings_fullscreen.txt - 11.12 (Dareen): DJI Fly in FULL SCREEN (phone sideways, 2280 x 1080). Portrait = settings.txt (unchanged).
 # NOT used by any flight script yet. Status per line: MEASURED = tested in the dorm 11.12; ESTIMATED = read by eye from a screenshot.
 # The lab code crops ROWS only -> our wrapper must also cut the columns VIDEO_LEFT..VIDEO_RIGHT (black phone edges).
+LAYOUT = fullscreen       # 11.12: drone_interface switches every screen check to the full-screen layout
 VIDEO_TOP = 0              # ESTIMATED: the picture fills the whole height
 VIDEO_BOT = 1080
-VIDEO_LEFT = 236           # ESTIMATED: 16:9 picture = 1920 x 1080 between the black edges (our wrapper, not the lab code)
-VIDEO_RIGHT = 2156
+VIDEO_LEFT = 236           # MEASURED 11.12 (column brightness, 3 frames): video = columns 236-2156 = 1920 x 1080 = full 16:9 frame
+VIDEO_RIGHT = 2156         # same picture as portrait (1080 x 608), 1.78x more pixels -> calibration holds (HFOV 76.1, f = 690 x 1.78 = 1227 px)
 JOYSTICK_LEFT_X = 600      # MEASURED 11.12 (--air): turn right / left worked, knob moved
 JOYSTICK_LEFT_Y = 798
 JOYSTICK_RIGHT_X = 1790    # MEASURED 11.12 (--both): both sticks at once worked in flight (turn+slide right, then left)
