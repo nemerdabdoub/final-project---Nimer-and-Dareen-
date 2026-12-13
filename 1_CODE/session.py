@@ -36,6 +36,15 @@ HOLD_S = 2.0            # ladder: first 2 s measure the user's size, then the dr
 CLIMB_STICK = 0.3       # from-above ladder: the drone climbs by itself with this up stick ...
 CLIMB_MAX_S = 12.0      # ... until SPACE (pilot reads H ~3 m on the phone) or this limit; the climb time is logged = climb rate
 MIN_TAKEOFF_BATT = 30   # Dareen 11.12: no take-off below 30 % (landing now at 15 %: ~1.8 min of margin at 8.5 %/min measured). Was 55.
+def _simple_test(tid):
+    """12.12: say/show the SIMPLE test name (test 2, STEPS) - files keep the internal id"""
+    try:
+        import test_set as _TS
+        return _TS.simple_name(tid)
+    except Exception:
+        return f"test {tid}"
+
+
 LOCK_UNDER_S = 10.0     # 9.12: from above, lock on the person under the drone during the first 10 s of a test
                         # (max wait ~1.5 % battery: measured 8.5 %/min on 8.12; after 10 s the normal turban pick takes over)
 TURBAN_STEER_S = 10.0   # 9.12 FIX 2: steer on the turban patch at most 10 s after YOLO last had the user
@@ -226,6 +235,8 @@ def main():
                     "the height shown on the laptop; not measured yet - today's log measures it)")
     ap.add_argument("--above-tilt", type=float, default=ABOVE_TILT, help="camera tilt for the from-above steps (deg); "
                     "-90 = straight down = OVERHEAD (8.12)")
+    ap.add_argument("--two-view", action="store_true", help="13.12: TWO CAMERA VIEWS from above (twoview.py): -60 normally, "
+                    "one drag to -90 when the user comes under the drone, back to -60 when he walks ahead; never backs at -60")
     ap.add_argument("--gimbal-follow", action="store_true", help="10.12 prototype: camera tilt follows the user up/down "
                     "(small nudges, dead band, cooldown; only with a tilted camera, not straight down) - gimbal_follow.py")
     ap.add_argument("--max-fwd", type=float, default=None, help="10.12: forward/back stick limit (default 0.15 in m06_follow)")
@@ -272,7 +283,8 @@ def main():
                               "and stops. Esc = stop.", st[4])
     if a.test:                                                # 11.12 locked test set: ONE source for words + timing
         import test_set as TS
-        _m, base, sec, pilot, user, cues, _f = TS.TESTS[TS.base_id(a.test)]
+        _m, base, _s, _p, _u, _c, _f = TS.TESTS[TS.base_id(a.test)]
+        sec, pilot, user, cues = TS.words_for(a.test)       # 13.12: test 5 (LOOK STEEP) has its own words
         for i_s, st in enumerate(STEPS):
             if st[0] == base:
                 STEPS[i_s] = (base, st[1], sec, pilot, user)
@@ -285,7 +297,11 @@ def main():
     m05.HEAD_PART = F.HEAD_DEFAULT
     m05.TURBAN_HSV = m05.TURBAN_HSV_FLIGHT                    # 7.12: indoor turban colour too
     model = m05.load_model(a.model)
-    from drone_interface import Drone
+    sim = os.environ.get("DRONE_SIM")
+    if "DRONE_SIM" in os.environ and not (sim and os.path.isfile(sim)):   # 13.12 SAFETY: a simulator run whose video is missing
+        print(f"STOP: DRONE_SIM is set but the video '{sim}' does not exist - refusing to fall back to the REAL drone.")
+        sys.exit(2)                                     # (13.12: an empty DRONE_SIM ran test 8 on the real phone; DJI's own
+    from drone_interface import Drone                   #  overheat lock blocked the take-off)
     drone = Drone().__enter__()
     real = not os.environ.get("DRONE_SIM")
     OUT.mkdir(parents=True, exist_ok=True)
@@ -382,6 +398,11 @@ def main():
             import gimbal
             cam["down"] = True
             bg(lambda: (gimbal.tilt_to(a.above_tilt), f"camera at {a.above_tilt} deg")[1], "tilt")
+        if mode == "ABOVE" and a.two_view and cam["tv"] is None:
+            import twoview
+            cam["tv"] = twoview.TwoView(a.above_tilt)
+            twoview_consts[:] = [twoview.FIND_S, twoview.CREEP_S]
+            events.append((round(now - t0, 2), f"TWO VIEW on (start {cam['tv'].view}, {cam['tv'].deg:.0f} deg)"))
         if mode == "ABOVE" and a.gimbal_follow and a.above_tilt > -80 and cam["gf"] is None:
             import gimbal_follow
             g_vfov, g_ms, g_src = gimbal_follow.load_calib()
@@ -421,7 +442,8 @@ def main():
             cam["down"] = False
             def _level():                                   # 9.12: it is at above_tilt -> straight back up (4 drags, ~7 s,
                 with touch_lock:                            # not 9 drags / 16 s), holding the touch lock so Land waits
-                    gimbal.tilt_by(-(cam["gf"].deg if cam["gf"] is not None else a.above_tilt))   # 10.12: follow moved it
+                    gimbal.tilt_by(-(cam["gf"].deg if cam["gf"] is not None else
+                                     (cam["tv"].deg if cam.get("tv") is not None else a.above_tilt)))   # 10.12/13.12: follow / two-view moved it
                 return "camera level"
             bg(_level, "tilt")
         if mode == "STICK" and a.ladder_axis != "yaw" and real:
@@ -441,7 +463,40 @@ def main():
     come_back = {"since": None, "said": -99.0}                 # 9.12: "come back under me" voice prompt from above
     close_snap = {"t": -99.0}                                  # 9.12: last time an alarm picture was saved
     back_b = {}
-    hold, cam = {"on": False, "hs": [], "t": 0.0, "set": False}, {"down": False, "busy": False, "gf": None, "drag": False}
+    hold, cam = {"on": False, "hs": [], "t": 0.0, "set": False}, {"down": False, "busy": False, "gf": None, "drag": False, "tv": None}
+
+    twoview_consts = [3.0, 1.5]                        # 13.12: FIND_S, CREEP_S (filled from twoview.py when it is used)
+
+    def looks_down():
+        """13.12: is the camera straight down NOW? (two-view switches during a test; otherwise the fixed --above-tilt)"""
+        return cam["tv"].view == "DOWN" if cam.get("tv") is not None else a.above_tilt <= -80
+
+    def two_view_switch(to_view, t_ev, vanished=False):
+        """13.12: ONE drag (drone holds still, one finger at a time). Runs in a thread; frees the touch lock at the end."""
+        tv = cam["tv"]
+        g_step = tv.drag_deg(to_view)
+        try:
+            if real:
+                import gimbal
+                gimbal.tilt_by(g_step, ms=1500, max_drag=420)   # ONE drag (fits: handle y ~536-540, +-420 px stays on screen)
+            else:
+                time.sleep(1.5)                            # simulator: same busy time, no phone
+            done_t = time.perf_counter()
+            tv.done(done_t, to_view, vanished)             # vanished -> the lost plan (find 3 s, then creep 1.5 s) runs
+            m05.TOP_VIEW = (to_view == "DOWN")              # straight down: search the turban in the whole box
+            cam["settle_until"] = done_t + 1.0              # picture ~0.5 s late after the drag
+            if fol.last_box is not None:                    # picture jumped: move the remembered box the same way
+                dy = g_step * H / 44.0               # VFOV ~44 deg (10.12 calibration, estimated)
+                lb = fol.last_box
+                fol.last_box = [lb[0], lb[1] + dy, lb[2], lb[3] + dy]
+            events.append((round(t_ev, 2), f"TWO VIEW -> {to_view} ({tv.deg:.0f} deg, drag {g_step:+.0f} deg, switch {tv.switches}"
+                                           f"{', he VANISHED there -> lost plan' if vanished else ''})"))
+        except Exception as e:
+            tv.failed()
+            events.append((round(t_ev, 2), f"TWO VIEW drag FAILED ({e}) - switch OFF, camera stays"))
+        finally:
+            cam["drag"] = False
+            touch_lock.release()
     wanted = [x.strip() for x in a.only.split(",") if x.strip()] or ["TURN TEST", "FOLLOW TEST", "SIDE TEST", "ORBIT TEST"]
     AUTO_STEPS = [i for i, st in enumerate(STEPS) if st[0] in wanted]
     key_space = {"hit": False}
@@ -723,7 +778,7 @@ def main():
                             come_back["since"] = t
                         elif t - come_back["since"] >= 2.0 and t - come_back["said"] >= 6.0:
                             come_back["said"] = t
-                            say("I can't see you. Come back under me.", alert=True)
+                            say("I can't see you. Come back under me." if looks_down() else "I can't see you. Come back in front of me.", alert=True)   # 13.12: test 5 (camera -60) = user in front
                             events.append((round(t, 2), "COME BACK prompt (user not seen from above for 2 s)"))
                     if ctl.search_ended and not said_lost["on"]:
                         said_lost["on"] = True
@@ -780,8 +835,32 @@ def main():
                                     cam["drag"] = False
                                     touch_lock.release()
                             threading.Thread(target=_nudge, daemon=True).start()
+                    tv = cam.get("tv")
+                    if tv is not None and mode == "ABOVE":     # 13.12 TWO VIEW
+                        if not tv.may_back() and fwd < 0:
+                            fwd = 0.0                          # -60: never back (cannot see behind) - switching DOWN handles "close"
+                        if not cam["drag"] and not low_batt:
+                            want = tv.update(now, state, box, H)
+                            if want is not None and touch_lock.acquire(blocking=False):
+                                tv.busy = True
+                                cam["drag"] = True
+                                drone.stop()                   # sticks at zero while the finger drags
+                                threading.Thread(target=two_view_switch, args=(want, t, tv.why == "vanished"), daemon=True).start()
+                    tv_creep = 0.0
+                    if tv is not None and mode == "ABOVE" and not cam["drag"]:   # 13.12 LOST PLAN step 4: creep the way he went
+                        tv_creep = tv.creep(now, state)
+                        if tv_creep < 0:
+                            tv_creep, _ = back_limit(back_b, tv_creep, now)     # backing only inside the backing budget
+                        if tv_creep and cam.get("creep_log") != tv.find_from:
+                            cam["creep_log"] = tv.find_from
+                            events.append((round(t, 2), f"LOST PLAN: not found {twoview_consts[0]:.0f} s after the switch - creep "
+                                                        f"{'forward' if tv_creep > 0 else 'back'} {abs(tv_creep):.2f} for max {twoview_consts[1]:.1f} s"))
+                    if tv is not None and mode == "ABOVE" and state != "FOLLOWING" and yaw and not tv.may_search(now):
+                        yaw = 0.0                           # 13.12: no search turn while looking DOWN / right after a switch
                     if a.hover_only or cam["drag"]:     # 10.12: hover while the camera drag runs                       # OVERHEAD (8.12): the drone only holds its own position, no sticks
                         drone.stop()
+                    elif tv_creep:                          # 13.12 lost plan: slow creep (forward at -60 / back at -90 only)
+                        drone.send_speeds(forward=tv_creep, right=0.0, yaw_cw=0.0)
                     elif (state == "FOLLOWING" or (state in ("UNSURE", "LOST") and yaw)   # LOST yaw only with --search-lost
                           or (a.turban_send and steer_src == "turban")):              # 10.12: turban steering really sent
                         f_s, r_s, y_s = stick_out(state, fwd, side, yaw, steer_src, a.turban_send)
@@ -926,9 +1005,10 @@ def main():
                     auto.update(phase="prelanding", t=now)
                 elif ph == "gap":
                     nxt = STEPS[AUTO_STEPS[auto["k"]]][0]
-                    msg = f"AUTO: NEXT {a.test.upper() if a.test else nxt} in {max(0, 5 - el):.0f} s - user get ready"
-                    if el < 1:
-                        say(f"Next: test {a.test.upper()[0]} {a.test.upper()[1:].replace('F', ', full screen')}. Get ready." if a.test else f"Next: {nxt}. Get ready.", beeps=2)   # 11.12: say the LOCKED test name, not the internal step
+                    msg = f"AUTO: NEXT {_simple_test(a.test).upper() if a.test else nxt} in {max(0, 5 - el):.0f} s - user get ready"
+                    if auto.get("next_said") != auto["k"]:       # 12.12: say it ONCE (was: only if checked within 1 s -> sometimes skipped)
+                        auto["next_said"] = auto["k"]
+                        say(f"Next: {_simple_test(a.test)}. Get ready." if a.test else f"Next: {nxt}. Get ready.", beeps=2)   # 11.12: say the LOCKED test name, not the internal step
                     if el >= 5:
                         step = AUTO_STEPS[auto["k"]]
                         if STEPS[step][1] == "ABOVE" and not auto.get("climbed"):
@@ -1042,12 +1122,18 @@ def main():
                         if auto["k"] < len(AUTO_STEPS) and not low_batt:   # 10.12: low battery -> no next test, land
                             auto.update(phase="gap", t=now)
                         else:
-                            say(("Battery low. " if low_batt else "Test done. ") + ("Move out from under the drone. " if a.above_tilt <= -80
+                            tv_end = cam.get("tv")
+                            if tv_end is not None and tv_end.view == "FRONT" and not tv_end.off and touch_lock.acquire(blocking=False):
+                                tv_end.busy = True         # 13.12: camera DOWN before landing -> the "someone under?" check works
+                                cam["drag"] = True
+                                drone.stop()
+                                threading.Thread(target=two_view_switch, args=("DOWN", t), daemon=True).start()
+                            say(("Battery low. " if low_batt else "Test done. ") + ("Move out from under the drone. " if (looks_down() or tv_end is not None)
                                 else "Stay back. ") + "Landing in ten seconds.", alert=True)
                             events.append((round(t, 2), "LANDING WARNING 10 s"))
                             auto.update(phase="prelanding", t=now)
                 elif ph == "prelanding":                   # 8.12: the user knows WHEN it lands (and gets out from under it)
-                    under = a.above_tilt <= -80 and any(b[0] < W / 2 < b[2] and b[1] < H / 2 < b[3] for b in boxes)
+                    under = looks_down() and any(b[0] < W / 2 < b[2] and b[1] < H / 2 < b[3] for b in boxes)
                     # 8.12: camera looks down -> the picture CENTRE is the spot right below the drone; only that must be clear
                     msg = (f"LANDING IN {max(0, 10 - el):.0f} s - MOVE OUT FROM UNDER THE DRONE" if el < 10 else
                            "SOMEONE IS STILL UNDER THE DRONE - MOVE OUT (it waits)")
@@ -1055,7 +1141,7 @@ def main():
                     if el >= 10 and under and now - auto.get("under_said", 0) > 6:
                         auto["under_said"] = now
                         say("Someone is still under the drone. Move out.", alert=True)
-                    if el >= 10 and not under and a.above_tilt <= -80 and not auto.get("descended"):
+                    if el >= 10 and not under and looks_down() and not auto.get("descended"):
                         events.append((round(t, 2), "DESCEND before landing (spot below clear)"))
                         say("Coming down.", beeps=0)
                         auto.update(phase="descend", t=now)

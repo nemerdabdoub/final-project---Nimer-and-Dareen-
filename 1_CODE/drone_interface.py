@@ -76,6 +76,7 @@ class Drone:
         self._neo._settings.clear()
         self._neo._settings.update(new)
         self._apply_layout()
+        os.environ["DJI_LAYOUT"] = "fullscreen" if want_full else "portrait"   # 13.12: gimbal.py reads it at every drag
         msg = f"phone is in {'FULL SCREEN' if want_full else 'PORTRAIT'} -> switched to {'settings_fullscreen.txt' if want_full else 'settings.txt'}"
         print("[layout] " + msg, flush=True)
         return msg
@@ -535,7 +536,7 @@ class Drone:
             if self._mask is not None:
                 if self._mask.shape != frame.shape[:2]:
                     self._mask = cv2.resize(self._mask.astype("uint8"), (frame.shape[1], frame.shape[0]), interpolation=cv2.INTER_NEAREST) > 0
-                frame[self._mask] = 128          # grey: saturation 0 -> never turban colour; 10.5 % of the picture
+                frame[self._mask] = 128          # grey: saturation 0 -> never turban colour; 13.12: ONLY the coloured buttons (red record button, battery ring, top icons) = 2.3 %; knobs + text not greyed (no turban colour, measured on 5 screens)
         if frame is not None:
             self._last_frame_time = time.time()
         return frame

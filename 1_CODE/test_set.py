@@ -31,12 +31,12 @@ TESTS = {
     "A1": ("A1 ABOVE STAND 60 s", "STAND ABOVE", 60,
            "A1 STAND: drone ~3 m above the user, camera down. Phone in hand. Esc = stop.",
            "Stand still under the drone, one minute.",
-           [(0, "Test A 1. Stand still under the drone, one minute."), (30, "Half way. Keep still."), (55, "Done in five.")],
+           [(0, "Stand still under the drone, one minute."), (30, "Half way. Keep still."), (55, "Done in five.")],
            "--hover-only"),
     "A2": ("A2 ABOVE STEPS: 3 away, 3 right, 3 left", "STEP ABOVE", 98,
            "A2 STEPS: drone follows each step and stops. Phone in hand. Esc = stop.",
            "On each voice: ONE step (away x3, right x3, left x3), then stand still.",
-           [(0, "Test A 2. Stand still."),
+           [(0, "Stand still."),
             (8, "One step AWAY. Stand still."), (18, "One more step AWAY."), (28, "One more step AWAY."),
             (38, "One step RIGHT. Stand still."), (48, "One more step RIGHT."), (58, "One more step RIGHT."),
             (68, "One step LEFT. Stand still."), (78, "One more step LEFT."), (88, "One more step LEFT."), (96, "Done.")],
@@ -44,28 +44,28 @@ TESTS = {
     "A3": ("A3 ABOVE WALK 60 s: slow, then normal", "STEP ABOVE", 60,
            "A3 WALK: 30 s slow, then 30 s normal speed. Drone follows by sliding. Esc = stop.",
            "Walk when the voice says: first SLOW, then NORMAL speed.",
-           [(0, "Test A 3. SLOW walk away."), (8, "Stop."), (11, "SLOW walk back."), (17, "Stop."),
+           [(0, "SLOW walk away."), (8, "Stop."), (11, "SLOW walk back."), (17, "Stop."),
             (20, "SLOW curve to your left."), (28, "Stop."), (30, "Now NORMAL speed. Walk away."), (37, "Stop."),
             (40, "Normal speed, walk back."), (47, "Stop."), (50, "Normal curve to your right."), (58, "Stop.")],
            ""),
     "A4": ("A4 ABOVE OUT AND BACK: left, then right", "STEP ABOVE", 60,
            "A4 OUT AND BACK: drone must find the user again BY ITSELF. Esc = stop.",
            "Walk out of the picture when asked, WAIT (do not come back until the voice says so).",
-           [(0, "Test A 4. Stand still."), (5, "Walk out of the picture to your LEFT."), (12, "Stop and wait."),
+           [(0, "Stand still."), (5, "Walk out of the picture to your LEFT."), (12, "Stop and wait."),
             (20, "Come back under the drone."), (30, "Walk out to your RIGHT."), (37, "Stop and wait."),
             (45, "Come back."), (58, "Done.")],
            ""),
     "A5": ("A5 ABOVE CROSSING x3 (helper needed)", "STEP ABOVE", 60,
            "A5 CROSSING: helper ready at the side. 0 wrong person. Esc = stop.",
            "User: stand still. Helper: walk past when the voice says.",
-           [(0, "Test A 5. User, stand still."), (8, "Helper, walk past the user, BESIDE."),
+           [(0, "User, stand still."), (8, "Helper, walk past the user, BESIDE."),
             (24, "Helper, walk past IN FRONT of the user."), (40, "Helper, walk past again. Red top if you have one."),
             (56, "Done.")],
            ""),
     "A6": ("A6 ABOVE FREE WALK 60 s", "STEP ABOVE", 60,
            "A6 FREE WALK: user walks freely in the open area. Esc = stop.",
            "Walk however you like: turns, stops, speed changes. Stay in the open area.",
-           [(0, "Test A 6. Walk however you like."), (30, "Half way."), (55, "Done in five."), (59, "Stop.")],
+           [(0, "Walk however you like."), (30, "Half way."), (55, "Done in five."), (59, "Stop.")],
            ""),
 }
 
@@ -106,16 +106,71 @@ def check():
     return bad
 
 
+# 13.12: test 5 LOOK STEEP has its OWN words: the drone hovers at ~3 m with the camera at -60, and the whole person (turban
+# included) is in the picture only ~0.5-1.5 m in front of it (computed: VFOV ~44, height 3 m; farther = head cut off).
+# So the user stays within 2 small steps of the start spot (1 m in front). Same 60 s as A3.
+STEEP = ("5 LOOK STEEP: drone hovers, camera -60, user 1 m in front", 60,
+         "Drone HOVERS (no following), camera -60. User 1 m in front, small steps only.",
+         "Stand 1 m in front of the drone. Small steps when the voice says.",
+         [(0, "Stand one metre in front of the drone, face it."), (8, "One small step closer."), (14, "Step back to your spot."),
+          (20, "One small step to your left."), (27, "Back to your spot."), (33, "One small step to your right."),
+          (40, "Back to your spot."), (46, "Turn around slowly, once."), (54, "Stand still."), (58, "Done.")])
+
+
+def words_for(tid):
+    """-> (seconds, pilot line, user line, cues) for a test id (13.12: 5 = A3S has its own words)"""
+    if tid.upper().endswith("S") and base_id(tid) != tid.upper():
+        return STEEP[1:]
+    _m, _b, sec, pilot, user, cues, _f = TESTS[base_id(tid)]
+    return sec, pilot, user, cues
+
+
 def base_id(tid):
-    """11.12: 'A2F' = test A2 flown with DJI Fly in FULL SCREEN (same words, seconds, PASS numbers) -> 'A2'"""
+    """11.12: 'A2F' = test A2 flown with DJI Fly in FULL SCREEN (same words, seconds, PASS numbers) -> 'A2'.
+    12.12: 'A3S' = test A3 with the camera STEEP (-60, open decision D2) -> 'A3'.
+    13.12: 'A3V' = test A3 with TWO VIEWS (twoview.py: -60, one drag to -90 when he comes under) -> 'A3'"""
     tid = tid.upper()
-    return tid[:-1] if tid.endswith("F") and tid[:-1] in TESTS else tid
+    if tid.endswith("VF") and tid[:-2] in TESTS:          # 13.12: F8 = A3VF
+        return tid[:-2]
+    return tid[:-1] if tid[-1:] in ("F", "S", "V") and tid[:-1] in TESTS else tid
+
+
+# 12.12 (Dareen): SIMPLE names for people (menu + voice). Number = the test; F + number = the same test in FULL SCREEN.
+# Files / results keep the internal ids (A1 ... A6, A1F ..., A3S) so old and new results still match.
+SIMPLE = {"A1": "1", "A2": "2", "A3": "3", "A4": "4", "A3S": "5", "A5": "6", "A6": "7", "A3V": "8"}
+WORDS = {"1": "STAND", "2": "STEPS", "3": "WALK", "4": "OUT AND BACK", "5": "LOOK STEEP", "6": "CROSSING", "7": "FREE WALK", "8": "TWO VIEWS"}
+
+
+def from_simple(name):
+    """'2' -> 'A2', 'F2' -> 'A2F', '5' -> 'A3S'; None if unknown"""
+    n = name.strip().upper()
+    full = n.startswith("F")
+    num = n[1:] if full else n
+    tid = {v: k for k, v in SIMPLE.items()}.get(num)
+    if tid is None or (full and tid[-1] == "S"):          # 13.12: F8 (two views in full screen) allowed (Dareen)
+        return None
+    return tid + ("F" if full else "")
+
+
+def simple_name(tid):
+    """'A2F' -> 'test F2, STEPS, full screen'"""
+    tid = tid.upper()
+    full = tid.endswith("F") and base_id(tid) != tid
+    num = SIMPLE.get(tid[:-1] if full else tid, tid)
+    return f"test {'F' if full else ''}{num}, {WORDS.get(num, '')}" + (", full screen" if full else "")
 
 
 def command(tid, extra=""):
     tid = tid.upper()
     menu, base, sec, pilot, user, cues, flags = TESTS[base_id(tid)]
-    lay = "fullscreen" if tid != base_id(tid) else "portrait"
+    if tid.endswith("VF"):                                # 13.12: F8 = two views in FULL SCREEN
+        return command(tid[:-1], extra).replace("--layout portrait", "--layout fullscreen").replace(f"--test {tid[:-1]}", f"--test {tid}")
+    lay = "fullscreen" if tid.endswith("F") and tid != base_id(tid) else "portrait"
+    if tid.endswith("V") and tid != base_id(tid):
+        extra = (OPEN_DECISIONS["D2 camera steep"] + " --two-view --search-lost " + extra).strip()     # 13.12 test 8 TWO VIEWS (+ search: turn toward her side after the views found nobody)
+    if tid.endswith("S") and tid != base_id(tid):
+        extra = (OPEN_DECISIONS["D2 camera steep"] + " --hover-only " + extra).strip()   # 13.12 test 5 LOOK STEEP: drone HOVERS still,
+        # camera -60, user walks in front -> measures how well YOLO sees him at -60 (no following mixed in); also the twin's still-hover clip
     return f'"{PY}" run_with_adb.py session.py {BEST} {flags} --only "{base}" --test {tid} --layout {lay} {extra}'.replace("  ", " ")
 
 
@@ -133,7 +188,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--list", action="store_true")
-    ap.add_argument("--run")
+    ap.add_argument("--run", help="internal id (A2, A2F, A3S) or simple name (2, F2, 5)")
     ap.add_argument("--extra", default="", help='extra flags for an A/B run, e.g. "--turban-first 60"')
     ap.add_argument("--dry", action="store_true")
     a = ap.parse_args()
@@ -148,7 +203,7 @@ def main():
         if bad:
             sys.exit(1)
     if a.run:
-        tid = a.run.upper()
+        tid = from_simple(a.run) or a.run.upper()
         if base_id(tid) not in TESTS:
             sys.exit(f"unknown test {tid}; tests: {', '.join(TESTS)}")
         bad = check()

@@ -55,7 +55,7 @@ def floor_png():
     ax.text(0.2, (y + ya) / 2, "steps 1-3: AWAY\nfrom the drone", fontsize=8.5, color="tab:red")
     # side camera
     ax.plot(2.3, 3.0, marker="s", ms=13, color="black")
-    ax.text(1.05, 2.35, "C = tripod side camera\n2.5 m to the side, 1.2 m high,\nsees D and S..A3 together", fontsize=8.5)
+    ax.text(1.05, 2.35, "C = side camera\n2.5 m to the side, 1.2 m high,\nsees D and S..A3 together", fontsize=8.5)
     # from above
     ax.plot(0, 2.5, marker="o", ms=8, color="purple")
     ax.text(-2.4, 2.1, "FROM ABOVE only: S' = start 2.5 m\n(ceiling >= 4 m!)", fontsize=8.5, color="purple")
@@ -142,10 +142,10 @@ def main():
     table(["Role", "Name", "Does"], [
         ["PILOT", "", "Laptop + DJI phone in hand all the time. Presses the keys. Esc = hover, FORCE_LAND.bat = land."],
         ["WALKER", "", "Turban on, walking card in hand, does the moves on the beeps. Nothing else."],
-        ["SIDE CAMERA", "", "S24 Ultra on the tripod at C (floor page). Start/stop + slate + rename files."],
+        ["SIDE CAMERA", "", "Side phone at C (floor page). Start/stop + slate + rename files."],
         ["HELPERS (2-3)", "", "Only mission 4 (hold the drone high) and mission 9 (cross between drone and walker)."]], widths=[3.2, 3.5, 11.3])
     d.add_heading("Timeline", 2)
-    clock, rows = 20, [["0:00", "SET-UP: tape the marks, tripod at C, laptop + charger, batteries B1-B3 checked", "20", "-", "-"]]
+    clock, rows = 20, [["0:00", "SET-UP: tape the marks, side phone at C, laptop + charger, batteries B1-B3 checked", "20", "-", "-"]]
     bat = {"ladder": "B1", "ladder_above": "B1 (<60 % -> B2)", "runA": "B2", "runB": "B3", "outframe": "B1 recharged",
            "manual": "any charged"}
     for key, title, *_ in FD.STEPS:
@@ -192,9 +192,9 @@ def main():
     d.add_page_break()
 
     # ---- side camera + files + solo + checklist ----------------------------------------------------------------
-    d.add_heading("Side camera (S24 Ultra on the tripod)", 2)
+    d.add_heading("Side camera (side phone)", 2)
     bullets(["At C: 2.5 m to the side, 1.2 m high, landscape. 1080p 30 fps, 1x lens, no zoom, hold on the drone = AE/AF lock.",
-             "Frame: drone at D AND walker at A3 both in view. Do not move the tripod during a mission.",
+             "Frame: drone at D AND walker at A3 both in view. Do not move the side phone during a mission.",
              "Before each filmed mission: record -> paper 'M3 take 1' to the lens -> ONE clap where the drone camera sees it "
              "(= the sync point) -> pilot presses Enter.",
              "After landing: stop, rename at once: M<mission>_take<n>_<stamp>_side.mp4 "
@@ -202,7 +202,7 @@ def main():
     d.add_heading("Before leaving home (night before)", 2)
     bullets(["3 batteries 100 %, battery charger + power strip, laptop 100 % + charger, DJI phone 100 % + cable.",
              "Turban, printed: this book + WALKING_CARD.pdf, tape + a 5 m measuring tape (or count 0.7 m steps).",
-             "Tripod + S24 Ultra (storage free), the room confirmed in writing (day + hours), names in the roles table."])
+             "Side phone (storage free), the room confirmed in writing (day + hours), names in the roles table."])
     d.add_heading("After the day", 2)
     bullets(["Copy the side videos to 3_EVIDENCE/<date>/ (never to git). Batteries on the charger.",
              "Tell Claude: 'flight day done' -> field note, ladder tables, A vs B, losses, FPS, crossings to label."])

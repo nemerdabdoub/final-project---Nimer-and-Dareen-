@@ -22,26 +22,54 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ADB = os.path.join(HERE, "adb.exe")
-HANDLE_X, HANDLE_Y = 55, 536        # portrait layout, phone pixels
-PX_PER_DEG = 11.4
-if os.environ.get("DJI_LAYOUT", "").lower() == "fullscreen":   # 11.12 MEASURED in full screen (--gimbal): 150 px = 15 deg
-    HANDLE_X, HANDLE_Y, PX_PER_DEG = 186, 540, 10.0             # drags start ON the handle; < ~30 px does nothing (dead zone)
+PORTRAIT = (55, 536, 11.4)          # handle x, y (phone pixels), drag px per degree - measured 25.11
+FULLSCREEN = (186, 540, 10.0)       # 11.12 MEASURED in full screen (--gimbal): 150 px = 15 deg; < ~30 px does nothing
+
+
+def _phone_rotation():
+    """13.12 SAFEGUARD: ask the PHONE how it is turned right now (0 = portrait, 1/3 = sideways). ~0.2 s. None if unknown.
+    Shelf test 13.12: the phone was turned at the start, DJI_LAYOUT still said full screen -> 5 drags at the wrong spot."""
+    try:
+        out = subprocess.run([ADB, "shell", "dumpsys", "input"], capture_output=True, text=True, timeout=2).stdout
+        for line in out.splitlines():
+            if "SurfaceOrientation:" in line:
+                return int(line.split(":")[1])
+    except Exception:
+        pass
+    return None
+
+
+def _handle(live=False):
+    """13.12 BUG FIX: the layout is read at EVERY drag (drone_interface.auto_layout sets DJI_LAYOUT when the phone turns).
+    Before, it was read once at import -> in full screen the drag went to the PORTRAIT spot (wrong place on the screen).
+    live=True (every real drag): the PHONE's own rotation wins over DJI_LAYOUT (which is only updated when a picture is read)."""
+    if live:
+        r = _phone_rotation()
+        if r is not None:
+            return FULLSCREEN if r in (1, 3) else PORTRAIT
+    return FULLSCREEN if os.environ.get("DJI_LAYOUT", "").lower() == "fullscreen" else PORTRAIT
+
+
+HANDLE_X, HANDLE_Y, PX_PER_DEG = _handle()   # kept for old scripts that read them
 MAX_DRAG = 285                      # one drag at a time (stays on the screen)
 MIN_DEG, MAX_DEG = -90, 50
 
 
 def _drag(dy, ms=1500):
     """dy < 0 = drag up = camera up"""
-    subprocess.run([ADB, "shell", "input", "swipe", str(HANDLE_X), str(HANDLE_Y), str(HANDLE_X), str(int(HANDLE_Y + dy)),
+    hx, hy, _ = _handle(live=True)
+    subprocess.run([ADB, "shell", "input", "swipe", str(hx), str(hy), str(hx), str(int(hy + dy)),
                     str(ms)], check=True)
     time.sleep(0.3)
 
 
-def tilt_by(deg, ms=1500):
-    """move the camera deg degrees (+ up, - down), relative. ms = duration of one drag (10.12: 700 for follow nudges)"""
-    px = -deg * PX_PER_DEG
+def tilt_by(deg, ms=1500, max_drag=None):
+    """move the camera deg degrees (+ up, - down), relative. ms = duration of one drag (10.12: 700 for follow nudges).
+    max_drag: longest single drag in px (13.12: two-view uses ONE long drag - the shelf test measured 5.3 s for 2 drags)"""
+    px = -deg * _handle(live=True)[2]
+    lim = max_drag or MAX_DRAG
     while abs(px) > 1:
-        step = max(-MAX_DRAG, min(MAX_DRAG, px))
+        step = max(-lim, min(lim, px))
         _drag(step, ms)
         px -= step
 

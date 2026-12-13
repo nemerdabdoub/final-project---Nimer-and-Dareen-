@@ -34,5 +34,5 @@ User (Dareen) stood still under the drone, holding the laptop, turban on.
 
 ## Not done today (moved)
 - Test 3 run 2, test 2 (turning only), test 4 (ABOVE STEPS).
-- Side video: was the S24 recording? To be added by Dareen.
+- Side video: was the side phone recording? To be added by Dareen.
 - A place without classes is needed: ask Dan Feldman's drone lab (flights behind a net, as Arkadi wrote on 8.10) for a fixed slot.

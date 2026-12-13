@@ -6,27 +6,26 @@ cd /d "%~dp01_CODE"
 set DRONE_SIM=
 :menu
 cls
-echo ==================== TEST SET (LOCKED 11.12) - ALL FROM ABOVE ====================
-echo  Phone in hand (DJI Fly, Manual Control). Side phone video recording. Esc = stop. FORCE_LAND.bat = land now.
-echo  Battery: below 30 %% it will NOT take off; at 15 %% it ends the test and lands by itself.
-echo  Order: T0, A1, A2, A3 (battery 1) - A4, A6, A5 (battery 2).  A5 needs a helper.
+echo ==================== TEST SET - ALL FROM ABOVE ====================
+echo  Phone in hand (DJI Fly, Manual Control). Side phone recording. Esc = stop. FORCE_LAND.bat = land now.
+echo  Battery: below 30 %% it will NOT take off; at 15 %% it lands by itself.
 echo.
-echo  T0  CHECK      - words check + pre-flight + camera tilt check (pull the cable once: freeze stop must fire)
-echo  A1  STAND      - stand still under the drone, 60 s
-echo  A2  STEPS      - 3 away, 3 right, 3 left (voice says each step), 98 s
-echo  A3  WALK       - 30 s SLOW, then 30 s NORMAL speed, 60 s
-echo  A4  OUT+BACK   - walk out left, wait, come back; then right, 60 s
-echo  A5  CROSSING   - helper walks past beside / in front / (red top), 60 s
-echo  A6  FREE WALK  - walk however you like, 60 s
+echo  0  CHECK         on the ground, no flight (pull the cable once: freeze stop must fire)
+echo  1  STAND         user stands still under the drone, 60 s
+echo  2  STEPS         3 away, 3 right, 3 left - the voice says each step
+echo  3  WALK          30 s slow, then 30 s normal speed, 60 s
+echo  4  OUT AND BACK  walk out of the picture left, come back; then right, 60 s
+echo  5  LOOK STEEP    drone HOVERS still (~3 m), camera -60; user 1 m in front, small steps only (voice), 60 s
+echo  6  CROSSING      a helper walks past the user 3 times (needs a 3rd person)
+echo  7  FREE WALK     walk however you like, 60 s
+echo  8  TWO VIEWS     camera -60, ONE switch to -90 when the user comes under, back when he walks ahead (walk of 3)
 echo.
-echo  FULL SCREEN A/B (after A1-A6 are done in normal view): A1F A2F A3F A4F A5F A6F = the same test, DJI Fly in FULL SCREEN.
-echo      The laptop SAYS when to switch DJI Fly to full screen and waits for it; the code switches its settings by itself.
-echo      Results + day table are made automatically after every test.
-echo  R   RESULTS    - today's numbers (losses, auto/helped, following %%)
-echo  0   exit
+echo  F + number = the same test with DJI Fly in FULL SCREEN (F1 F2 F3 F4 F6 F7 F8). The laptop says when to switch.
+echo  R  RESULTS       today's numbers
+echo  X  exit
 echo.
 set /p C=Choose: 
-if /i "%C%"=="T0" ("%PY%" test_set.py --check & "%PY%" run_with_adb.py log_run.py preflight.py & "%PY%" run_with_adb.py log_run.py auto_ground_check.py)
-for %%T in (A1 A2 A3 A4 A5 A6 A1F A2F A3F A4F A5F A6F) do if /i "%C%"=="%%T" "%PY%" test_set.py --run %%T
+if "%C%"=="0" ("%PY%" test_set.py --check & "%PY%" run_with_adb.py log_run.py preflight.py & "%PY%" run_with_adb.py log_run.py auto_ground_check.py)
+for %%T in (1 2 3 4 5 6 7 8 F1 F2 F3 F4 F6 F7 F8) do if /i "%C%"=="%%T" "%PY%" test_set.py --run %%T
 if /i "%C%"=="R" ("%PY%" m06_ladder.py & "%PY%" track_metrics.py)
-if not "%C%"=="0" (pause & goto menu)
+if /i not "%C%"=="X" (pause & goto menu)

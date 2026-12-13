@@ -5,7 +5,7 @@ No new features today. Whatever is not done goes to the next field day (before 1
 
 ## Bring (check before you leave, 2 min)
 - Laptop + its charger. Drone + **all batteries + battery charger** + a plug or power bank, so you can charge between tests.
-- S10 + cable (drone phone). Your S24 = side camera. Turban. Tape measure if you have one.
+- S10 + cable (drone phone). A second phone = side camera. Turban. Tape measure if you have one.
 - A red or purple top for Nimer if he has one (wrong-person test happens by itself, see below).
 
 ## Where
@@ -16,7 +16,7 @@ No new features today. Whatever is not done goes to the next field day (before 1
 - **Nimer = pilot + laptop.** Phone (DJI Fly, Manual Control) in his hand the whole time, laptop next to him.
   He presses SPACE / D / K at the height question and Esc if anything looks wrong.
 - **Dareen = walker** (turban on). Follow the laptop voice.
-- **Side camera** = your S24 on a chair or table, 3-4 m to the side, whole drone + you in view.
+- **Side camera** = a phone on a chair or table, 3-4 m to the side, whole drone + you in view.
   Start recording BEFORE each take-off and say the clock time aloud (that links the video to the session file).
 
 ## Timeline (one test = about 20-35 % battery; start each test at 60 % or more, put empties on the charger at once)
