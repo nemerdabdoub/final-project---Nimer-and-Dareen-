@@ -11,21 +11,25 @@ echo  Phone in hand (DJI Fly, Manual Control). Side phone recording. Esc = stop.
 echo  Battery: below 30 %% it will NOT take off; at 15 %% it lands by itself.
 echo.
 echo  0  CHECK         on the ground, no flight (pull the cable once: freeze stop must fire)
-echo  1  STAND         user stands still under the drone, 60 s
-echo  2  STEPS         3 away, 3 right, 3 left - the voice says each step
-echo  3  WALK          30 s slow, then 30 s normal speed, 60 s
-echo  4  OUT AND BACK  walk out of the picture left, come back; then right, 60 s
-echo  5  LOOK STEEP    drone HOVERS still (~3 m), camera -60; user 1 m in front, small steps only (voice), 60 s
-echo  6  CROSSING      a helper walks past the user 3 times (needs a 3rd person)
-echo  7  FREE WALK     walk however you like, 60 s
-echo  8  TWO VIEWS     camera -60, ONE switch to -90 when the user comes under, back when he walks ahead (walk of 3)
+echo  --- the flight day, IN THIS ORDER (number = order) ---
+echo  1  STAND         user stands still under the drone, ~3 m, 60 s
+echo  2  STAND HIGH    the same at ~4 m (FULL SCREEN, the height is logged; Space until H = 4.0) - only if the ceiling is 5 m or more
+echo  3  STEPS         3 away, 3 right, 3 left - the voice says each step
+echo  4  WALK          30 s slow, then 30 s normal speed, 60 s
+echo  5  OUT AND BACK  walk out of the picture left, come back; then right, 60 s
+echo  6  LOOK STEEP    drone HOVERS still (~3 m), camera -60; user 1 m in front, small steps only (voice), 60 s
+echo  7  TWO VIEWS     camera -60, switches to -90 when the user comes under, back when he walks ahead (walk of 4)
+echo  8  STEPS + TURBAN FIRST   test 3 again with the turban backup (only if 3 was below 80 %%)
+echo  9  FREE WALK     walk however you like, 60 s
+echo  --- later day ---
+echo  10 CROSSING      a helper walks past the user 3 times (needs a 3rd person)
 echo.
-echo  F + number = the same test with DJI Fly in FULL SCREEN (F1 F2 F3 F4 F6 F7 F8). The laptop says when to switch.
+echo  F + number = the same test with DJI Fly in FULL SCREEN (F1 F3 F4 F5 F7 F9 F10). The laptop says when to switch.
 echo  R  RESULTS       today's numbers
 echo  X  exit
 echo.
 set /p C=Choose: 
 if "%C%"=="0" ("%PY%" test_set.py --check & "%PY%" run_with_adb.py log_run.py preflight.py & "%PY%" run_with_adb.py log_run.py auto_ground_check.py)
-for %%T in (1 2 3 4 5 6 7 8 F1 F2 F3 F4 F6 F7 F8) do if /i "%C%"=="%%T" "%PY%" test_set.py --run %%T
+for %%T in (1 2 3 4 5 6 7 8 9 10 F1 F3 F4 F5 F7 F9 F10) do if /i "%C%"=="%%T" "%PY%" test_set.py --run %%T
 if /i "%C%"=="R" ("%PY%" m06_ladder.py & "%PY%" track_metrics.py)
 if /i not "%C%"=="X" (pause & goto menu)

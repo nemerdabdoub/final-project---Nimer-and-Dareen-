@@ -75,6 +75,7 @@ RATE = 0.05             # max change of a stick value per processed frame
 EDGE_START = 0.5         # |x error| above this the yaw cap rises (edge_extra, off by default; 7.12)
 SEARCH_YAW = 0.15       # UNSURE (user lost < 2 s): keep turning slowly toward the side she was last seen (25.11 evening:
                         # the user was in view only 33-55% because the drone stopped when she left the side of the picture)
+SEARCH_STICK = 0.20     # 13.12: the search stick that really turns (measured curve 10.12: 0.20 = ~22 deg/s, 0.15 = ~3 deg/s)
 SEARCH_FULL_S = 360.0 / (SEARCH_YAW * 90.0)   # ~27 s = one full slow turn (yaw rate ~90 deg/s at full stick, 25.11)
 # SEARCH WHEN LOST (7.12, off by default, --search-lost): after LOST keep turning SLOWLY ON THE SPOT toward the side she left,
 # at most one full turn, then hover. Only yaw: no climb, no forward/side move (no obstacle sensors on the Neo) -> it cannot
@@ -285,8 +286,10 @@ class Controller:
         # finishes the turn. Size: margin to the edge > turn rate x delay (22 deg/s x 0.46 s = 10 deg = ~12 % of the picture).
         self.zone, self.zone_on = zone, 0
         self.search_yaw = zone[2] if zone else SEARCH_YAW   # zone: search at a stick that really turns (0.15 ~ 3 deg/s only)
-        if zone and search_s > 0:                       # 10.12: ONE full turn at the REAL speed (0.20 ~ 22 deg/s -> ~16 s), not
-            self.search_s = min(search_s, 360.0 / max(1.0, stick_dps(zone[2])))   # 27 s (= ~1.7 turns: the spinning seen 10.12)
+        if search_s > 0 and not zone:                   # 13.12: the 10.12 fix was only active with --zone -> test 8 (--search-lost,
+            self.search_yaw = SEARCH_STICK              # no --zone) would have searched at 0.15 = ~3 deg/s (barely turns).
+        if search_s > 0:                                # 10.12: ONE full turn at the REAL speed (0.20 ~ 22 deg/s -> ~16 s), not
+            self.search_s = min(search_s, 360.0 / max(1.0, stick_dps(self.search_yaw)))   # 27 s (= ~1.7 turns: the spinning seen 10.12)
 
     def _in_pipe(self, now):
         """degrees the drone has been commanded to turn in the last `delay` seconds (not yet seen in the picture)"""

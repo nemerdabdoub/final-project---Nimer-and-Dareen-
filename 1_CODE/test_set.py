@@ -132,13 +132,18 @@ def base_id(tid):
     tid = tid.upper()
     if tid.endswith("VF") and tid[:-2] in TESTS:          # 13.12: F8 = A3VF
         return tid[:-2]
-    return tid[:-1] if tid[-1:] in ("F", "S", "V") and tid[:-1] in TESTS else tid
+    if tid.endswith("HF") and tid[:-2] in TESTS:          # (H is always full screen anyway)
+        return tid[:-2]
+    return tid[:-1] if tid[-1:] in ("F", "S", "V", "T", "H") and tid[:-1] in TESTS else tid   # 13.12: 'A1H' = STAND HIGH (~4 m)   # 13.12: 'A2T' = test 2 + TURBAN FIRST (A/B D1)
 
 
 # 12.12 (Dareen): SIMPLE names for people (menu + voice). Number = the test; F + number = the same test in FULL SCREEN.
 # Files / results keep the internal ids (A1 ... A6, A1F ..., A3S) so old and new results still match.
-SIMPLE = {"A1": "1", "A2": "2", "A3": "3", "A4": "4", "A3S": "5", "A5": "6", "A6": "7", "A3V": "8"}
-WORDS = {"1": "STAND", "2": "STEPS", "3": "WALK", "4": "OUT AND BACK", "5": "LOOK STEEP", "6": "CROSSING", "7": "FREE WALK", "8": "TWO VIEWS"}
+# 13.12 (Dareen): numbers = the ORDER on the flight day (1 first ... 8 last); 9 = later day (needs a 3rd person)
+SIMPLE = {"A1": "1", "A1H": "2", "A2": "3", "A3": "4", "A4": "5", "A3S": "6", "A3V": "7", "A2T": "8", "A6": "9", "A5": "10"}
+WORDS = {"1": "STAND", "2": "STAND HIGH", "3": "STEPS", "4": "WALK", "5": "OUT AND BACK", "6": "LOOK STEEP", "7": "TWO VIEWS",
+         "8": "STEPS WITH TURBAN FIRST", "9": "FREE WALK", "10": "CROSSING"}
+HIGH = "--climb-target 400 --climb-stop-cm 440 --climb-max 20"   # 13.12 STAND HIGH: ~4 m (ceiling must be >= 5 m); full screen -> H logged
 
 
 def from_simple(name):
@@ -147,7 +152,7 @@ def from_simple(name):
     full = n.startswith("F")
     num = n[1:] if full else n
     tid = {v: k for k, v in SIMPLE.items()}.get(num)
-    if tid is None or (full and tid[-1] == "S"):          # 13.12: F8 (two views in full screen) allowed (Dareen)
+    if tid is None or (full and tid[-1] in ("S", "T", "H")):   # 13.12: F6 (two views in full screen) allowed (Dareen); no F5 / F7
         return None
     return tid + ("F" if full else "")
 
@@ -168,6 +173,10 @@ def command(tid, extra=""):
     lay = "fullscreen" if tid.endswith("F") and tid != base_id(tid) else "portrait"
     if tid.endswith("V") and tid != base_id(tid):
         extra = (OPEN_DECISIONS["D2 camera steep"] + " --two-view --search-lost " + extra).strip()     # 13.12 test 8 TWO VIEWS (+ search: turn toward her side after the views found nobody)
+    if tid.endswith("H") and tid != base_id(tid):        # 13.12 STAND HIGH: same stand, ~4 m, FULL SCREEN so the height H is read + logged
+        return command(tid[:-1] + "F", (HIGH + " " + extra).strip()).replace(f"--test {tid[:-1]}F", f"--test {tid}")
+    if tid.endswith("T") and tid != base_id(tid):
+        extra = (OPEN_DECISIONS["D1 turban first"] + " " + extra).strip()   # 13.12: T2/T3 = A/B of the turban-first backup (Nimer from above)
     if tid.endswith("S") and tid != base_id(tid):
         extra = (OPEN_DECISIONS["D2 camera steep"] + " --hover-only " + extra).strip()   # 13.12 test 5 LOOK STEEP: drone HOVERS still,
         # camera -60, user walks in front -> measures how well YOLO sees him at -60 (no following mixed in); also the twin's still-hover clip

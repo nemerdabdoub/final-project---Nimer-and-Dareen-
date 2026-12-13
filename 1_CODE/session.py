@@ -489,6 +489,8 @@ def main():
                 dy = g_step * H / 44.0               # VFOV ~44 deg (10.12 calibration, estimated)
                 lb = fol.last_box
                 fol.last_box = [lb[0], lb[1] + dy, lb[2], lb[3] + dy]
+            if to_view == "FRONT":
+                cam["search_reset"] = True                 # 13.12: the search turn starts FRESH when the camera looks forward again
             events.append((round(t_ev, 2), f"TWO VIEW -> {to_view} ({tv.deg:.0f} deg, drag {g_step:+.0f} deg, switch {tv.switches}"
                                            f"{', he VANISHED there -> lost plan' if vanished else ''})"))
         except Exception as e:
@@ -846,6 +848,8 @@ def main():
                                 cam["drag"] = True
                                 drone.stop()                   # sticks at zero while the finger drags
                                 threading.Thread(target=two_view_switch, args=(want, t, tv.why == "vanished"), daemon=True).start()
+                    if cam.pop("search_reset", False) and ctl is not None:
+                        ctl.lost_t, ctl.search_ended = None, False   # (the timer had run out while looking DOWN, where no turn is allowed)
                     tv_creep = 0.0
                     if tv is not None and mode == "ABOVE" and not cam["drag"]:   # 13.12 LOST PLAN step 4: creep the way he went
                         tv_creep = tv.creep(now, state)

@@ -168,6 +168,7 @@ def main():
     alerts = sorted({e for _t, e in events if e.startswith("ALERT") or "FROZEN" in e or "SEARCH" in e})
     b0, b1 = (round(bat[0]), round(bat[-1])) if bat else ("-", "-")
     lines += ["## Run summary (saved automatically)", "",
+              f"- test: {_test_name(args)}",
               f"- settings: `{args or '-'}`",
               f"- drone battery: {b0} % -> {b1} %" + (f" (used {b0 - b1} % in {air} s in the air)" if bat and air else ""),
               f"- air time: {air if air is not None else '-'} s; laptop FPS median {np.median(fps):.1f}" if fps else
@@ -186,13 +187,32 @@ def main():
     old = day.read_text(encoding="utf-8")
     if p.stem not in old:
         short = args.replace("--model yolo11m.pt ", "").replace("--auto ", "")
-        day.write_text(old + f"| {p.stem} | `{short}` | {b0}->{b1} | {air if air is not None else '-'} | {climb.split(':', 1)[-1].strip() if climb else '-'} | "
+        tname = ""                                   # 13.12: the test's simple name (number = order of the day) next to the log
+        try:
+            import re
+            import test_set as _TS
+            mt = re.search(r"--test (\S+)", args or "")
+            tname = f" **{_TS.simple_name(mt.group(1))}**" if mt else ""
+        except Exception:
+            pass
+        day.write_text(old + f"| {p.stem}{tname} | `{short}` | {b0}->{b1} | {air if air is not None else '-'} | {climb.split(':', 1)[-1].strip() if climb else '-'} | "
                        f"{sa.get('following', '-')} | {sa.get('drift_x', '-')}/{sa.get('drift_y', '-')} | {sa.get('turban_seen', '-')} | "
                        f"{len(ok)}/{len(sp) if sp else '-'} | {round(float(np.median(ok)), 2) if ok else '-'} |\n", encoding="utf-8")
     lines += [f"Day table: {day}", ""]
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / (p.stem + ".md")).write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
+
+
+def _test_name(args):
+    """13.12: '--test A3V' -> 'test 6, TWO VIEWS' (numbers = the order of the flight day, test_set.SIMPLE)"""
+    try:
+        import re
+        import test_set as _TS
+        mt = re.search(r"--test (\S+)", args or "")
+        return _TS.simple_name(mt.group(1)) if mt else "-"
+    except Exception:
+        return "-"
 
 
 if __name__ == "__main__":
