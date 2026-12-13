@@ -57,6 +57,7 @@ class TwoView:
         self.find_from = None          # time of the last switch that was made because he VANISHED (lost plan)
         self.creep_dir = 0
         self.seen_in_view = True       # 13.12: seen at least once since the last switch?
+        self.seen_t = None             # last FOLLOWING frame in this view (DOWN-empty rule)
 
     @property
     def deg(self):
@@ -68,7 +69,7 @@ class TwoView:
 
     def may_back(self):
         """FRONT: never fly backwards (cannot see behind) - coming close is handled by switching to DOWN."""
-        return self.view == DOWN
+        return self.view == DOWN and not self.off   # 13.12 review 2: after a failed drag the angle is unknown -> no backing
 
     def update(self, now, state, box, H):
         """-> DOWN / FRONT to ask for a switch, or None"""
@@ -76,6 +77,8 @@ class TwoView:
             self.cond_since = None
             if state == "FOLLOWING" and box is not None:
                 self._seen(now, box, H)
+            else:
+                self.follow_since = None    # 13.12 review 2: a gap during the cool-down restarts the 1 s stability count
             return None
         want = None
         self.why = "edge"
@@ -95,6 +98,8 @@ class TwoView:
         self.follow_since = None
         self.cond_since = None
         self.why = None
+        if state != "LOST":
+            return None                     # 13.12 review 2: UNSURE (a short gap) is not 'vanished' - wait for LOST
         if self.last_seen is not None and now - self.last_seen[0] <= LOST_WINDOW_S and self.last_seen[2]:
             if self.view == FRONT and self.last_seen[1] >= LOST_LOW:
                 self.why = "vanished"
@@ -102,13 +107,15 @@ class TwoView:
             if self.view == DOWN and self.last_seen[1] <= LOST_HIGH:
                 self.why = "vanished"
                 return FRONT                # vanished at the top = walked ahead
-        if self.view == DOWN and not self.seen_in_view and now - self.last_switch >= DOWN_EMPTY_S:
+        if (self.view == DOWN and now - self.last_switch >= DOWN_EMPTY_S
+                and (self.seen_t is None or now - self.seen_t >= DOWN_EMPTY_S)):
             self.why = "empty"
             return FRONT                    # nobody under me -> look forward again (no creep: we do not know where he went)
         return None
 
     def _seen(self, now, box, H):
         self.seen_in_view = True
+        self.seen_t = now                   # 13.12 review 2: one short sighting no longer switches the 'empty' rule off for good
         if self.follow_since is None:
             self.follow_since = now
         self.last_seen = (now, (box[1] + box[3]) / 2 / H, now - self.follow_since >= STABLE_S)
@@ -141,6 +148,7 @@ class TwoView:
         self.last_seen = None           # the picture jumped: old positions mean nothing now
         self.follow_since = None
         self.seen_in_view = False
+        self.seen_t = None
         self.busy = False
 
     def failed(self):

@@ -20,6 +20,7 @@ How it works
 Use
   python aruco_target.py --selftest                  synthetic floor pictures: does it find the marker and get height/tilt right?
   python aruco_target.py --camera 0                  live, laptop camera (dorm test, no drone): Esc to stop
+  python aruco_target.py --camera 0 --camera-tries 10   the 10 counted tries with the laptop camera (SPACE starts each try)
   python aruco_target.py --video clip.mp4            one video: found %, height, tilt over time (+ annotated copy)
   python aruco_target.py --tries a.mp4 b.mp4 ...     the 8/10 test -> M05_data/results/target/aruco_tries_<date>.md
 Distortion: assumed zero (the 11.12 calibration measured a small lens bend); a known limit of the height number.
@@ -215,6 +216,63 @@ def live(cam_id):
     cv2.destroyAllWindows()
 
 
+def camera_tries(cam_id, n=10):
+    """13.12: the 8/10 dry run with the LAPTOP camera (tests the printed marker + the finder, NOT the drone).
+    Each try: SPACE = start, then the marker must be found within FOUND_WITHIN s. A different place / distance / angle each try.
+    Result -> M05_data/results/target/aruco_laptop_tries_<time>.md (+ one picture per try)."""
+    out = str(OUT)
+    OUT.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d_%H%M")
+    cap = cv2.VideoCapture(cam_id)
+    rows, k = [], 0
+    win = "ArUco 10 tries - SPACE = start a try, Esc = stop"
+    while k < n:
+        ok, im = cap.read()
+        if not ok:
+            print("no laptop camera picture")
+            break
+        t = find_target(im)
+        v = draw(im, t, None)
+        cv2.putText(v, f"try {k + 1}/{n}: move the marker to a NEW place/angle, then SPACE", (10, 30), 0, 0.7, (0, 255, 255), 2)
+        cv2.imshow(win, v)
+        key = cv2.waitKey(1)
+        if key == 27:
+            break
+        if key != 32:
+            continue
+        t0, found_at, last = time.perf_counter(), None, im
+        while time.perf_counter() - t0 < FOUND_WITHIN:
+            ok, im = cap.read()
+            if not ok:
+                break
+            last = im
+            if find_target(im):
+                found_at = time.perf_counter() - t0
+                break
+            cv2.imshow(win, draw(im, None, None))
+            cv2.waitKey(1)
+        k += 1
+        res = "FOUND" if found_at is not None else "NOT FOUND"
+        tt = find_target(last)
+        side = float(tt["side_px"]) if tt else 0.0
+        cv2.imwrite(str(OUT / f"laptop_try_{stamp}_{k:02d}.jpg"), cv2.resize(last, (480, int(last.shape[0] * 480 / last.shape[1]))))
+        rows.append((k, res, found_at, side))
+        print(f"try {k}: {res}" + (f" after {found_at:.2f} s, marker ~{side:.0f} px" if found_at is not None else ""), flush=True)
+    cap.release()
+    cv2.destroyAllWindows()
+    if not rows:
+        return
+    nf = sum(r[1] == "FOUND" for r in rows)
+    lines = [f"# ArUco target - {len(rows)} tries with the LAPTOP camera ({datetime.now():%d.%m.%Y %H:%M})", "",
+             "Dry run of the 8/10 test: checks the printed marker + the finder. NOT the drone test (that is from the drone, 3 m).",
+             f"Found within {FOUND_WITHIN:.0f} s: **{nf}/{len(rows)}**", "", "| try | result | found after s | marker size px |", "|---|---|---|---|"]
+    lines += [f"| {r[0]} | {r[1]} | {'' if r[2] is None else f'{r[2]:.2f}'} | {r[3]:.0f} |" for r in rows]
+    f = str(OUT / f"aruco_laptop_tries_{stamp}.md")
+    open(f, "w", encoding="utf-8").write("\n".join(lines) + "\n")
+    print("\n".join(lines))
+    print("->", f)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--selftest", action="store_true")
@@ -222,12 +280,15 @@ def main():
     ap.add_argument("--video")
     ap.add_argument("--tries", nargs="+")
     ap.add_argument("--marker-cm", type=float)
+    ap.add_argument("--camera-tries", type=int, help="13.12: N counted tries with the laptop camera (SPACE starts each)")
     a = ap.parse_args()
     global MARKER_CM
     if a.marker_cm:
         MARKER_CM = a.marker_cm
     if a.selftest:
         selftest()
+    elif a.camera is not None and a.camera_tries:
+        camera_tries(a.camera, a.camera_tries)
     elif a.camera is not None:
         live(a.camera)
     elif a.video:

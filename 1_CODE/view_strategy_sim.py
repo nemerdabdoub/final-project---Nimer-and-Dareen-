@@ -1,340 +1,521 @@
 """
-view_strategy_sim.py - 13.12 (Dareen): WHICH CAMERA STRATEGY LOSES THE USER LEAST? A small 2D simulation, no drone.
+view_strategy_sim.py v2 - 13.12 (Dareen): WHICH CAMERA STRATEGY LOSES THE USER LEAST? 2D simulation, no drone.
+v2 = rewritten after two external AI code reviews (ChatGPT + Gemini, 13.12); v1 is in git history (commit 29c4f06). What changed and why:
+  - camera = one pinhole projection for every view (tilt -60 / -75 / -90); the person = 3D points (feet, shoulders 1.45 m,
+    head 1.75 m, 0.5 m wide, 0.3 m deep); "detectable" = >= VIS_MIN of the person's box inside the picture
+    (VIS_MIN calibrated on Dareen's 40 cm steps, checked on Nimer's 55 cm steps - see the validation table); "identifiable" =
+    the head (turban) inside the picture. v1 used the FLOOR footprint (flattered straight down).
+  - VFOV 47.5 deg = from the MEASURED HFOV 76.1 on the 16:9 picture (v1: 44, inconsistent).
+  - the controllers are the REAL ones: overhead = session.py (gain 0.5 on the picture offset, dead band 0.08, max stick 0.15);
+    -60 = turn to face + forward only. Stick -> speed MEASURED 13.12 from the 9.12 overhead videos (60 cm floor tiles):
+    max stick 0.15 sideways = ~0.09 m/s (v1 assumed 0.8 m/s). Higher sticks not measured -> swept ("what if").
+  - the drone does not change speed at once: first-order lag (tau 0.4 s, ESTIMATED, swept); during a camera switch the sticks
+    are zero but the drone coasts.
+  - the controller sees only the PICTURE from 0.55 s ago (box at capture time), no perfect world knowledge; prediction
+    (A2, C2, E) uses the drone's own COMMANDS as odometry (what the real code could know).
+  - YOLO misses = MEASURED gap lengths (614 no-box gaps in 28 real flights, 9.12 + 10.12; gaps <= 3 s used as YOLO misses)
+    instead of v1's guessed 3 s blind spells. In-view detection from above 99.7 % (flown, stand still).
+  - two-view state machine gets FOLLOWING + box only on a fresh frame, UNSURE in short gaps, LOST after; busy during the drag;
+    done() at the END of the drag (as in session.py). C2 = PREDICTIVE switch (switch before he reaches the edge).
+  - the SAME blind-move budget for every strategy (0.5 m of travel while he is not seen, reset after 2 s stable).
+  - fair start: every strategy starts with the user at its own picture centre, 3 s warm-up (not scored).
+  - metrics: followed % at grace 0 / 0.5 / 1 / 2 s, losses per minute, longest loss, % of losses recovered within 5 s,
+    head-in-picture %, paired 95 % bootstrap intervals vs A, per-walk tables.
+  - VALIDATION on 3 flown points (9.12): stand still (99.7 %), Dareen ~40 cm steps (92-100 %), Nimer 50-60 cm steps (12-30 %).
 
-The drone hovers ~3 m up and follows the user on the floor. Each strategy decides where the camera looks and what the drone
-does when the user is lost. Same walks, same random seeds for every strategy -> a fair comparison (ablation).
-
-  A  camera fixed at -90 (straight down), the drone slides to keep the user under it (our 9.12 'from above' mode)
-  B  camera fixed at -60 (down and ahead), the drone turns + flies forward, never backward (cannot see behind)
-  C  TWO VIEWS: -60 <-> -90 switched by the REAL state machine (twoview.py, same thresholds), 2.7 s per switch
-  D  C + search turn toward the side he left (only at FRONT, never while looking down) = test 6 as it will fly
-  E  C + move toward his PREDICTED position (last place + last speed); seen moves free, blind moves only inside a 0.5 m budget
-
-MEASURED inputs: loop delay 0.55 s (11.12), switch 2.7 s (shelf test 13.12), search turn 22 deg/s at stick 0.20 (10.12 curve),
-HFOV 76.1 deg (calibration), detection from the front 99 % / from above 92 % (9.12, Dareen as the user).
-ESTIMATED inputs (marked, and swept where they matter): VFOV 44 deg, drone top speed 0.8 m/s (swept 0.5 / 1.2), follow gain 1/s,
-detection right under the drone (head only) 50 %, person height 1.75 m.
-OUT: M05_data/results/strategy/strategy_sim.md + strategy_sim.png
-RUN: python view_strategy_sim.py            (~1-2 min)
+Strategies
+  A   fixed -90, slides to keep him in the picture centre (the real overhead controller); hovers when lost
+  A2  A + when lost, fly toward his PREDICTED place (inside the blind budget)
+  F   fixed -75 (one view between the two, no switching), same controller as A
+  B   fixed -60, turns to face + forward only (never back), search turn when lost
+  B2  fixed -60, slides sideways + forward (no turn, never back), search turn when lost
+  C   two views -60 <-> -90 (twoview.py as flown, 2.7 s per switch), lost plan (find, creep)
+  C2  C + PREDICTIVE switch (from his speed: switch if he will leave this view and be inside the other)
+  D   C + search turn (only at -60, after the switch window) = test 7 as it flies
+  E   C + fly toward the predicted place when lost (blind budget)
+RUN: python view_strategy_sim.py [--quick]   (~5-15 min, all cores)    OUT: M05_data/results/strategy/strategy_sim.md + .png
 """
 import math
 import os
 import random
 import statistics
-
-import numpy as np
+import sys
+from collections import deque
+from multiprocessing import Pool
 
 import twoview as TV
 
-H_DRONE = 3.0            # m (flight height from above)
-DT = 0.1                 # s
-DELAY = 0.55             # s, measured loop delay
-SWITCH_S = 2.7           # s, measured (shelf test)
-YAW_SEARCH = 22.0        # deg/s at stick 0.20 (measured curve 10.12)
-YAW_FOLLOW = 30.0        # deg/s max follow turn (stick ~0.30 on the measured curve)
-HFOV, VFOV = 76.1, 44.0  # deg (VFOV estimated)
-P_FRONT, P_DOWN = 0.99, 0.92   # share of time YOLO sees him when in view (front / from above), 9.12 Dareen
-P_UNDER = P_DOWN         # right under the drone: from 3 m the whole body shows (validated: stand-still A must give ~99.7 %, as
-                         # flown 9.12 15:18). The 18 % head-only shelf number was at < 1 m - not this case.
-LOST_AFTER = 1.0         # s without a detection -> lost (the tracker bridges shorter gaps; flights: UNSURE up to 2 s, then LOST)
-K_SLIDE = 1.0            # 1/s, follow gain (estimated): 1 m off -> 1 m/s asked (capped by the slide speed)
-BLIND_SPELL_S = 3.0      # 13.12: misses come in RUNS (9.12: YOLO blind to Nimer for seconds), mean length of a blind spell
-BLIND_BUDGET = 0.5       # m, strategy E: blind (unseen) travel allowed per loss
-RUN_S = 60.0
-HALL = 8.0               # m, the user stays inside +-HALL/2
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+OUT = os.path.join(ROOT, "M05_data", "results", "strategy")
+
+# ---------- MEASURED ----------
+DELAY = 0.55            # s, loop delay (11.12)
+SWITCH_S = 2.7          # s, one camera drag (shelf test 13.12)
+HFOV = 76.1             # deg (11.12 calibration)
+VFOV = 2 * math.degrees(math.atan(9 / 16 * math.tan(math.radians(HFOV / 2))))   # 47.5 deg from HFOV on 16:9
+YAW_SEARCH = 22.0       # deg/s at stick 0.20 (10.12)
+P_SEEN = 0.997          # YOLO in view, from above, good light (9.12 15:18 stand still, 99.7 %)
+P_FRONT = 0.99          # level / -60 view (9.12 level flights 97-100 %)
+SPEED_PER_STICK = 0.09 / 0.15   # m/s per stick: max overhead stick 0.15 -> ~0.09 m/s sideways (13.12, 9.12 videos, tiles)
+OVH_K, OVH_DEAD, OVH_MAX = 0.5, 0.08, 0.15   # the real overhead controller (session.py)
+# ---------- ESTIMATED (swept) ----------
+TAU_V = 0.4             # s, speed lag of the drone
+TAU_YAW = 0.25          # s
+YAW_FOLLOW = 30.0       # deg/s max follow turn (stick ~0.3 on the 10.12 curve)
+H_DRONE = 3.0           # m
+BLIND_BUDGET = 0.5      # m of travel while he is not seen, per loss (all strategies)
+VIS_MIN = 0.2            # share of the body box in the picture for YOLO. Calibrated 13.12: 0.2 = the only value of 0.05-0.5 that
+                         # reproduces BOTH 9.12 step tests (Dareen 40 cm: 92-100 %, Nimer 55 cm: 12-30 %); 0.5 gave 9 %.
+GAP_CAP = 3.0           # s: no-box gaps up to this = YOLO misses (longer ones were mostly out of view)
+# ----------
+DT = 0.05
+WARM_S, RUN_S = 3.0, 60.0
+GRACES = (0.0, 0.5, 1.0, 2.0)
+LOST_AFTER = 1.0        # main grace (s) for loss events
+TX = math.tan(math.radians(HFOV / 2))
+TY = math.tan(math.radians(VFOV / 2))
+H_SH, H_HEAD, HALF_W, HALF_D = 1.45, 1.75, 0.25, 0.15
 
 
-def rot(v, psi):
+def load_gaps(cap=GAP_CAP):
+    f = os.path.join(OUT, "real_gaps_9-10.12.txt")
+    g = [float(x) for x in open(f) if x.strip() and not x.startswith("#")]
+    return [x for x in g if x <= cap]
+
+
+def proj(fwd, lat, h, tilt, hd):
+    """pinhole: point (fwd, left, height) seen from the drone at height hd, camera pitched tilt (-60..-90) -> (x, y) share"""
+    th = math.radians(-tilt)
+    zc = fwd * math.cos(th) + (hd - h) * math.sin(th)
+    if zc <= 0.05:
+        return None
+    yc = -fwd * math.sin(th) + (hd - h) * math.cos(th)
+    return 0.5 - lat / zc / (2 * TX), 0.5 + yc / zc / (2 * TY)
+
+
+def person_box(fwd, lat, tilt, hd):
+    """-> ((x1, y1, x2, y2) clipped, visible share, head inside?) or None"""
+    pts = []
+    for df in (-HALF_D, HALF_D):
+        for dl in (-HALF_W, HALF_W):
+            for h in (0.0, H_SH, H_HEAD):
+                p = proj(fwd + df, lat + dl, h, tilt, hd)
+                if p is None:
+                    return None
+                pts.append(p)
+    x1, x2 = min(p[0] for p in pts), max(p[0] for p in pts)
+    y1, y2 = min(p[1] for p in pts), max(p[1] for p in pts)
+    area = max(1e-9, (x2 - x1) * (y2 - y1))
+    cx1, cx2, cy1, cy2 = max(0.0, x1), min(1.0, x2), max(0.0, y1), min(1.0, y2)
+    if cx2 <= cx1 or cy2 <= cy1:
+        return None
+    vis = (cx2 - cx1) * (cy2 - cy1) / area           # share of the whole-body box inside the picture
+    hp = proj(fwd, lat, H_HEAD, tilt, hd)
+    head_in = hp is not None and 0 <= hp[0] <= 1 and 0 <= hp[1] <= 1
+    return (cx1, cy1, cx2, cy2), vis, head_in
+
+
+def ground_from_box(box, tilt, hd):
+    """what the real code could compute from the picture alone: his ground place (fwd, left) relative to the drone"""
+    x = (box[0] + box[2]) / 2
+    if tilt <= -80:                                   # straight down: box centre ~ body at ~1 m height
+        y = (box[1] + box[3]) / 2
+        return -(y - 0.5) * 2 * TY * (hd - 1.0), -(x - 0.5) * 2 * TX * (hd - 1.0)
+    th = math.radians(-tilt)
+    ang = th + math.atan((box[3] - 0.5) * 2 * TY)     # the feet row, angle below the horizon
+    fwd = hd / math.tan(ang) if ang > 0.05 else 50.0
+    zc = fwd * math.cos(th) + hd * math.sin(th)
+    return fwd, -(x - 0.5) * 2 * TX * zc
+
+
+def rot(x, y, psi):
     c, s = math.cos(psi), math.sin(psi)
-    return np.array([c * v[0] - s * v[1], s * v[0] + c * v[1]])
+    return c * x - s * y, s * x + c * y
 
 
-def rel(u, d, psi):
-    """user position in the drone frame: (forward, left)"""
-    return rot(u - d, -psi)
+# ---------------- walks (user frame: starts at 0,0, the drone looks along +x; small sway on straight walks) ----------------
+def _carry(pos, wps, speed, n, wait_at=0.0):
+    out, k, wait, x, y = [], 0, 0.0, pos[0], pos[1]
+    for _ in range(n):
+        if wait > 0:
+            wait -= DT
+        else:
+            step = speed * DT
+            while step > 1e-9:
+                tx, ty = wps[k % len(wps)]
+                dx, dy = tx - x, ty - y
+                dd = math.hypot(dx, dy)
+                if dd <= step:
+                    x, y, step, k = tx, ty, step - dd, k + 1   # the rest of the step goes on (no lost distance)
+                    if wait_at:
+                        wait, step = wait_at, 0.0
+                else:
+                    x, y, step = x + dx / dd * step, y + dy / dd * step, 0.0
+        out.append((x, y))
+    return out
 
 
-def in_view(view, fwd, lat, tilt=-60.0):
-    """is the user (whole enough for YOLO) inside the picture? FRONT: feet on the visible floor and head not cut off."""
-    if view == "DOWN":
-        return abs(fwd) <= H_DRONE * math.tan(math.radians(VFOV / 2)) and abs(lat) <= H_DRONE * math.tan(math.radians(HFOV / 2))
-    if fwd <= 0.05:
-        return False
-    top, bot = -tilt - VFOV / 2, -tilt + VFOV / 2          # angles below the horizon, 38 .. 82 deg
-    a_feet = math.degrees(math.atan2(H_DRONE, fwd))
-    a_mid = math.degrees(math.atan2(H_DRONE - 0.9, fwd))
-    if not (top <= a_mid and a_feet <= bot + 4):           # body centre in the picture, feet at most just below the edge
-        return False
-    slant = math.hypot(fwd, H_DRONE)
-    return abs(lat) <= slant * math.tan(math.radians(HFOV / 2)) * 0.9
-
-
-def box(view, fwd, tilt=-60.0, Hpx=608):
-    """(y1, y2) of the user's box in pixels, for the two-view thresholds"""
-    if view == "DOWN":
-        half = H_DRONE * math.tan(math.radians(VFOV / 2))
-        yc = (0.5 - fwd / (2 * half)) * Hpx
-        return yc - 0.12 * Hpx, yc + 0.12 * Hpx
-    top = -tilt - VFOV / 2
-    y = lambda ang: (ang - top) / VFOV * Hpx
-    return (max(0.0, y(math.degrees(math.atan2(H_DRONE - 1.75, fwd)))),
-            min(float(Hpx), y(math.degrees(math.atan2(H_DRONE, fwd)))))
-
-
-# ---------------- the walks (user path, 60 s at 10 Hz) ----------------
-def walk(kind, speed, rng):
-    n = int(RUN_S / DT)
-    p = np.zeros((n, 2))
-    if kind == "toward_under_past":      # starts 2.5 m ahead, walks through under the drone to 2.5 m behind, waits, comes back
-        pos, d, wait = np.array([2.5, 0.0]), -1, 0.0
+def walk(kind, speed, rng, n):
+    w = int(WARM_S / DT)
+    if kind == "stand":
+        return [(0.0, 0.0)] * n
+    if kind.startswith("steps"):                      # STEP ABOVE as flown: 3 AWAY, 3 RIGHT, 3 LEFT, one every 10 s from 8 s
+        st = 0.40 if kind == "steps_40cm" else 0.55
+        dirs = [(1, 0)] * 3 + [(0, -1)] * 3 + [(0, 1)] * 3
+        p, x, y = [], 0.0, 0.0
         for i in range(n):
-            if wait > 0:
-                wait -= DT
-            else:
-                pos = pos + np.array([d * speed * DT, 0.0])
-                if pos[0] < -2.5 and d < 0:
-                    d, wait = 1, 3.0
-                elif pos[0] > 2.5 and d > 0:
-                    d, wait = -1, 3.0
-            p[i] = pos
-    elif kind == "away_and_back":       # 1 m ahead, walks 4 m away, stops 3 s, comes back past the drone, repeats
-        pos, d, wait = np.array([1.0, 0.0]), 1, 0.0
-        for i in range(n):
-            if wait > 0:
-                wait -= DT
-            else:
-                pos = pos + np.array([d * speed * DT, 0.0])
-                if pos[0] > 4.0 and d > 0:
-                    d, wait = -1, 3.0
-                elif pos[0] < -1.5 and d < 0:
-                    d, wait = 1, 3.0
-            p[i] = pos
-    elif kind == "out_side_and_back":   # 1 m ahead, steps out 3 m left, back, 3 m right, back
-        pos, targets, k = np.array([1.0, 0.0]), [(1.0, 3.0), (1.0, 0.0), (1.0, -3.0), (1.0, 0.0)] * 3, 0
-        for i in range(n):
-            tgt = np.array(targets[k % len(targets)])
-            dv = tgt - pos
-            if np.linalg.norm(dv) < speed * DT:
-                k += 1
-            else:
-                pos = pos + dv / np.linalg.norm(dv) * speed * DT
-            p[i] = pos
-    else:                               # free walk: new direction + speed every 3-6 s, stops sometimes, stays in the hall
-        pos, ang, sp, t_next = np.array([1.0, 0.0]), rng.uniform(-math.pi, math.pi), speed, 0.0
-        for i in range(n):
+            t = i * DT - WARM_S
+            tx = sum(d[0] * st for k, d in enumerate(dirs) if t >= 8 + 10 * k)
+            ty = sum(d[1] * st for k, d in enumerate(dirs) if t >= 8 + 10 * k)
+            dx, dy = tx - x, ty - y
+            dd = math.hypot(dx, dy)
+            s = 0.8 * DT                              # a step moves at ~0.8 m/s
+            if dd > 1e-9:
+                x, y = (tx, ty) if dd <= s else (x + dx / dd * s, y + dy / dd * s)
+            p.append((x, y))
+        return p
+    if kind == "toward_under_past":                   # walks 5 m toward and past the drone, waits 3 s, walks back; repeats
+        p = [(0.0, 0.0)] * w + _carry((0.0, 0.0), [(-5.0, 0.0), (0.0, 0.0)], speed, n - w, 3.0)
+    elif kind == "away_and_back":                     # walks 3 m away, waits 3 s, comes back 4.5 m (past the start), repeats
+        p = [(0.0, 0.0)] * w + _carry((0.0, 0.0), [(3.0, 0.0), (-1.5, 0.0)], speed, n - w, 3.0)
+    elif kind == "out_side_and_back":                 # 3 m left, back, 3 m right, back
+        p = [(0.0, 0.0)] * w + _carry((0.0, 0.0), [(0, 3.0), (0, 0), (0, -3.0), (0, 0)], speed, n - w, 1.0)
+    elif kind == "corridor_turn":                     # guiding-like: 4 m ahead, 90 deg left, 3 m, back the same way
+        p = [(0.0, 0.0)] * w + _carry((0.0, 0.0), [(4.0, 0.0), (4.0, 3.0), (4.0, 0.0), (0.0, 0.0)], speed, n - w, 1.5)
+    elif kind == "stop_and_go":                       # guiding-like: 1 m, stop 2 s, 1 m, ... 4 m, then back
+        wps = [(float(i), 0.0) for i in range(1, 5)] + [(float(i), 0.0) for i in range(3, -1, -1)]
+        p = [(0.0, 0.0)] * w + _carry((0.0, 0.0), wps, speed, n - w, 2.0)
+    else:                                             # free walk: new heading every 3-6 s, stops sometimes, REFLECTS at walls
+        p, x, y = [(0.0, 0.0)] * w, 0.0, 0.0
+        ang, sp, t_next = rng.uniform(-math.pi, math.pi), speed, 0.0
+        for i in range(n - w):
             t = i * DT
             if t >= t_next:
                 ang += rng.uniform(-2.0, 2.0)
                 sp = 0.0 if rng.random() < 0.2 else speed * rng.uniform(0.6, 1.2)
                 t_next = t + rng.uniform(3, 6)
-            step = np.array([math.cos(ang), math.sin(ang)]) * sp * DT
-            if np.any(np.abs(pos + step) > HALL / 2):
-                ang += math.pi
-                step = -step
-            pos = pos + step
-            p[i] = pos
+            vx, vy = math.cos(ang) * sp, math.sin(ang) * sp
+            if abs(x + vx * DT) > 4:
+                vx = -vx
+            if abs(y + vy * DT) > 4:
+                vy = -vy
+            ang = math.atan2(vy, vx)
+            x, y = x + vx * DT, y + vy * DT
+            p.append((x, y))
+        return p
+    if kind != "out_side_and_back":
+        p = [(x, y + (0.15 * math.sin(2 * math.pi * (i - w) * DT / 4.0) if i >= w else 0.0)) for i, (x, y) in enumerate(p)]
     return p
 
 
+TILT0 = {"A": -90, "A2": -90, "F": -75, "B": -60, "B2": -60, "C": -60, "C2": -60, "D": -60, "E": -60}
+
+
+def setpoint(tilt, hd):
+    """ground distance ahead where his box is centred in the picture (where each strategy holds him)"""
+    if tilt <= -89:
+        return 0.0
+    best, bd = 0.0, 9.0
+    for i in range(400):
+        f = -1 + i * 0.01
+        b = person_box(f, 0.0, tilt, hd)
+        if b and b[1] > 0.99 and abs((b[0][1] + b[0][3]) / 2 - 0.5) < bd:
+            best, bd = f, abs((b[0][1] + b[0][3]) / 2 - 0.5)
+    return best
+
+
+def clip(v, m):
+    return max(-m, min(m, v))
+
+
 # ---------------- one run ----------------
-def run(strategy, path, rng, v_slide):
-    # every test starts LOCKED, the user where this strategy's camera sees him (A: under the drone; others: 1 m in front)
-    d = path[0].copy() if strategy == "A" else path[0] - np.array([1.0, 0.0])
-    psi = 0.0                                # heading (x = forward at start)
-    view = "DOWN" if strategy == "A" else "FRONT"
-    tv = TV.TwoView(-90 if strategy == "A" else -60)
-    tv.off = strategy in ("A", "B")
-    busy_until, obs = -1.0, []               # obs = (t, user pos as seen, seen?) - used DELAY s later
-    last_det, last_pos, last_vel, prev_seen = 0.0, path[0].copy(), np.zeros(2), None
-    lost_since, blind_used, search_until, search_dir = None, 0.0, -1.0, 1
-    in_view_n, losses, reacq, followed = 0, 0, [], 0
-    was_lost, blind = False, False
-    for i, u in enumerate(path):
+def run(strat, upath, seed, cfg):
+    rng = random.Random(seed)
+    hd, mx, tau, sps, gaps = cfg["h"], cfg["max_stick"], cfg["tau"], cfg["sps"], cfg["gaps"]
+    kk = OVH_K * mx / OVH_MAX                         # gain scaled with the max stick (full stick at the same picture offset)
+    pin, switch_s = cfg.get("p_seen", P_SEEN), cfg.get("switch", SWITCH_S)
+    tilt = TILT0[strat]
+    two = strat in ("C", "C2", "D", "E")
+    tv = TV.TwoView(tilt)
+    tv.off = not two
+    dx, dy, psi = -setpoint(tilt, hd), 0.0, 0.0       # the user starts at (0, 0) = at this view's picture centre
+    vx = vy = wz = 0.0
+    ex_, ey_, epsi = dx, dy, psi                      # odometry from the COMMANDS
+    q, hist = deque(), deque(maxlen=40)
+    blind_left, mean_gap = 0.0, statistics.mean(gaps)
+    last_arr, last_box = -1e9, None
+    busy_until, pending = -1.0, None
+    blind_used, stable_since = 0.0, None
+    ages, head_ok, det_n, sw = [], 0, 0, 0
+    search_dir, lost_t = 1, None
+    loss_start, losses, rec5 = None, [], 0
+    n = len(upath)
+    for i in range(n):
         t = i * DT
-        r = rel(u, d, psi)
-        vis = in_view(view, r[0], r[1]) and t >= busy_until
-        p_det = (P_UNDER if (view == "DOWN" and np.hypot(*r) < 0.5) else (P_DOWN if view == "DOWN" else P_FRONT))
-        # two-state detector: GOOD (sees him) / BLIND (sees nothing) with mean blind spell BLIND_SPELL_S; share of GOOD = p_det
-        p_exit = DT / BLIND_SPELL_S
-        p_enter = p_exit * (1 - p_det) / max(1e-6, p_det)
-        blind = (rng.random() >= p_exit) if blind else (rng.random() < p_enter)
-        det = vis and not blind
-        in_view_n += vis
-        obs.append((t, u.copy() if det else None))
-        # what the controller knows = the picture DELAY s ago
-        k = max(0, i - int(round(DELAY / DT)))
-        seen_pos = obs[k][1]
-        if seen_pos is not None:
-            if last_pos is not None and t - last_det < 1.0:
-                last_vel = 0.7 * last_vel + 0.3 * (seen_pos - last_pos) / max(DT, t - last_det)
-            last_det, last_pos = t, seen_pos
-        following = t - last_det <= LOST_AFTER
-        followed += following
-        if not following and not was_lost and t > 1.0:
-            losses += 1
-            lost_since, blind_used = t, 0.0
-            rr = rel(last_pos, d, psi) if last_pos is not None else np.zeros(2)
-            search_dir = 1 if rr[1] >= 0 else -1
-        if following and was_lost and lost_since is not None:
-            reacq.append(t - lost_since)
-            lost_since = None
-        was_lost = not following and t > 1.0
-        # ---- two views: the REAL state machine (C, D, E) ----
-        if strategy in ("C", "D", "E") and t >= busy_until:
-            if following and last_pos is not None:
-                rr = rel(last_pos, d, psi)
-                y1, y2 = box(view, rr[0])
-                bx = (0, y1, 10, y2)
-                want = tv.update(t, "FOLLOWING", bx, 608)
-            else:
-                want = tv.update(t, "LOST", None, 608)
+        ux, uy = upath[i]
+        rx, ry = rot(ux - dx, uy - dy, -psi)
+        if pending is not None and t >= busy_until:   # the drag ends -> the new view
+            tv.done(t, pending[0], pending[1])
+            tilt = -90 if pending[0] == "DOWN" else -60
+            pending = None
+            q.clear()
+        busy = pending is not None
+        pv = pin if tilt <= -89 else P_FRONT + (pin - P_FRONT) * min(1.0, max(0.0, (-tilt - 60) / 30))
+        # ---- detector: misses with the MEASURED gap lengths, share of misses = 1 - pv ----
+        if blind_left > 0:
+            blind_left -= DT
+        elif pv < 1 and rng.random() < DT / (mean_gap * pv / (1 - pv)):
+            blind_left = rng.choice(gaps)
+        b = None if busy else person_box(rx, ry, tilt, hd)
+        det = b is not None and b[1] >= cfg.get('vis_min', VIS_MIN) and blind_left <= 0
+        if t >= WARM_S and det:
+            det_n += 1
+            head_ok += b[2]
+        q.append((t, b[0] if det else None, tilt, ex_, ey_, epsi))
+        fresh = None
+        while q and t - q[0][0] >= DELAY - 1e-9:      # each picture is used once, DELAY s after it was taken
+            it = q.popleft()
+            if it[1] is not None and it[2] == tilt:
+                fresh = it
+        if fresh is not None:
+            last_arr, last_box = t, fresh[1]
+            g = ground_from_box(fresh[1], tilt, hd)
+            wx, wy = rot(g[0], g[1], fresh[5])
+            hist.append((fresh[0], fresh[3] + wx, fresh[4] + wy))
+        age = t - last_arr
+        state = "FOLLOWING" if fresh is not None else ("UNSURE" if age <= LOST_AFTER else "LOST")
+        if t >= WARM_S:
+            ages.append(age)
+            if age > LOST_AFTER and loss_start is None:
+                loss_start = t - LOST_AFTER
+            if fresh is not None and loss_start is not None:
+                losses.append(t - loss_start)
+                rec5 += (t - loss_start) <= 5.0
+                loss_start = None
+        if fresh is not None:
+            stable_since = t if stable_since is None else stable_since
+            if t - stable_since >= 2.0:
+                blind_used = 0.0
+            lost_t = None
+            search_dir = 1 if (last_box[0] + last_box[2]) / 2 < 0.5 else -1
+        elif age > 0.3:
+            stable_since = None
+        if state == "LOST" and lost_t is None:
+            lost_t = t
+        if age > 4.0:
+            hist.clear()                              # old speed means nothing after a long gap
+        # ---- two views ----
+        if two and not busy:
+            hb = tuple(v * 1000 for v in last_box) if fresh is not None else None
+            want = tv.update(t, state, hb, 1000)
+            if (want is None and strat == "C2" and fresh is not None and len(hist) >= 6 and not tv.off
+                    and t - tv.last_switch >= TV.COOLDOWN_S and tv.switches < TV.MAX_SWITCH):
+                (t0, x0, y0), (t1, x1, y1) = hist[-6], hist[-1]
+                if t1 - t0 > 0.2:
+                    k = (DELAY + switch_s / 2) / (t1 - t0)
+                    pr = rot(x1 + (x1 - x0) * k - ex_, y1 + (y1 - y0) * k - ey_, -epsi)
+                    here = person_box(pr[0], pr[1], tilt, hd)
+                    other = -90 if tilt > -80 else -60
+                    there = person_box(pr[0], pr[1], other, hd)
+                    if (here is None or here[1] < 0.5) and there is not None and there[1] >= 0.5:
+                        want, tv.why = ("DOWN" if other == -90 else "FRONT"), "edge"
             if want is not None:
-                busy_until = t + SWITCH_S
-                vanished = tv.why == "vanished"
-                tv.done(t + SWITCH_S, want, vanished)
-                view = want
-                continue                          # sticks at zero while the finger drags
-        if t < busy_until:
-            continue
-        # ---- the drone moves ----
-        vel, yaw_rate = np.zeros(2), 0.0
-        if following and last_pos is not None:
-            rr = rel(last_pos, d, psi)
-            if view == "DOWN":                    # slide to keep him under the drone (both ways, it sees under itself)
-                v = K_SLIDE * rr
-                if np.linalg.norm(v) > v_slide:
-                    v = v / np.linalg.norm(v) * v_slide
-                vel = rot(v, psi)
-            else:                                 # FRONT: turn to face him, fly forward to keep ~1 m, never back
-                bearing = math.degrees(math.atan2(rr[1], rr[0]))
-                yaw_rate = max(-YAW_FOLLOW, min(YAW_FOLLOW, 1.5 * bearing))
-                fwd = max(0.0, min(v_slide, K_SLIDE * (rr[0] - 1.0)))
-                vel = rot(np.array([fwd, 0.0]), psi)
-        else:                                     # LOST
-            if strategy in ("C", "D", "E"):
-                c = tv.creep(t, "LOST")           # the lost plan's slow creep (stick 0.10 ~ 0.2 m/s, estimated)
-                if c:
-                    vel = rot(np.array([0.2 * (1 if c > 0 else -1), 0.0]), psi)
-            if strategy == "D" and tv.may_search(t) and lost_since is not None and t - lost_since < 360 / YAW_SEARCH + 2:
-                yaw_rate = YAW_SEARCH * search_dir
-            if (strategy == "E" and last_pos is not None and lost_since is not None and t - lost_since < 8
-                    and (view == "DOWN" or tv.may_search(t))):    # never fight the camera switch (same rule as the search turn)
-                pred = last_pos + last_vel * min(3.0, t - lost_since + DELAY)
-                rr = rel(pred, d, psi)
-                want_v = np.array(rr) * 0.6
-                if np.linalg.norm(want_v) > v_slide:
-                    want_v = want_v / np.linalg.norm(want_v) * v_slide
-                if view == "FRONT":               # forward = seen; sideways/back = blind -> budget
-                    seen_part = np.array([max(0.0, want_v[0]), 0.0])
-                    blind_part = want_v - seen_part
-                    room = max(0.0, BLIND_BUDGET - blind_used)
-                    bl = np.linalg.norm(blind_part) * DT
-                    if bl > room:
-                        blind_part = blind_part * (room / bl) if bl > 0 else blind_part
-                    blind_used += np.linalg.norm(blind_part) * DT
-                    want_v = seen_part + blind_part
-                    bearing = math.degrees(math.atan2(rr[1], rr[0]))
-                    yaw_rate = max(-YAW_SEARCH, min(YAW_SEARCH, 1.5 * bearing))
-                vel = rot(want_v, psi)
-        d = d + vel * DT
-        psi += math.radians(yaw_rate) * DT
-    n = len(path)
-    return {"in_view": 100 * in_view_n / n, "followed": 100 * followed / n, "losses": losses,
-            "reacq": statistics.median(reacq) if reacq else None, "never_back": losses - len(reacq)}
-
-
-WALKS = [("toward_under_past", 0.6), ("toward_under_past", 1.2), ("away_and_back", 0.6), ("away_and_back", 1.2),
-         ("out_side_and_back", 0.6), ("out_side_and_back", 1.2), ("free", 0.8), ("free", 1.2)]
-STRATS = ["A", "B", "C", "D", "E"]
-NAMES = {"A": "fixed -90", "B": "fixed -60", "C": "two views", "D": "two views + search turn", "E": "two views + go to predicted"}
-
-
-def table(v_slide, seeds=20):
-    res = {}
-    for s in STRATS:
-        for wk, sp in WALKS:
-            runs = []
-            for seed in range(seeds):
-                rng = random.Random(seed)
-                path = walk(wk, sp, random.Random(1000 + seed))
-                runs.append(run(s, path, rng, v_slide))
-            res[(s, wk, sp)] = runs
+                pending, busy_until = (want, tv.why == "vanished"), t + switch_s
+                tv.busy, busy, sw = True, True, sw + 1
+        # ---- sticks ----
+        fwd_s = side_s = 0.0
+        yaw_dps = 0.0
+        if not busy:
+            if fresh is not None:
+                ex = (last_box[0] + last_box[2]) / 2 - 0.5
+                ey = (last_box[1] + last_box[3]) / 2 - 0.5
+                if strat in ("A", "A2", "F") or (two and tilt <= -89):          # overhead controller (session.py)
+                    if abs(ex) > OVH_DEAD:
+                        side_s = clip(kk * (ex - math.copysign(OVH_DEAD, ex)), mx)
+                    if abs(ey) > OVH_DEAD:
+                        fwd_s = clip(-kk * (ey - math.copysign(OVH_DEAD, ey)), mx)
+                elif strat == "B2":
+                    if abs(ex) > OVH_DEAD:
+                        side_s = clip(kk * (ex - math.copysign(OVH_DEAD, ex)), mx)
+                    if -ey > OVH_DEAD:
+                        fwd_s = min(mx, -kk * (ey + OVH_DEAD))
+                else:                                                            # -60: face him + forward only
+                    yaw_dps = clip(-ex * HFOV * 1.5, YAW_FOLLOW)
+                    if -ey > OVH_DEAD:
+                        fwd_s = min(mx, -kk * (ey + OVH_DEAD))
+            elif state == "UNSURE" and strat in ("B", "C", "C2", "D", "E") and tilt > -80 and last_box is not None:
+                ex = (last_box[0] + last_box[2]) / 2 - 0.5
+                if abs(ex) > 0.15:
+                    yaw_dps = math.copysign(YAW_SEARCH, -ex)                     # m06_follow: UNSURE turns toward where he left
+            elif state == "LOST":
+                if two:
+                    c = tv.creep(t, "LOST")
+                    if c:
+                        fwd_s = c
+                if ((strat in ("B", "B2") or (strat == "D" and tv.may_search(t))) and lost_t is not None
+                        and t - lost_t < 360 / YAW_SEARCH + 2):
+                    yaw_dps = YAW_SEARCH * search_dir
+                if (strat in ("A2", "E") and not fwd_s and len(hist) >= 3 and lost_t is not None and t - lost_t < 8
+                        and (strat == "A2" or (tilt <= -89 and t - tv.last_switch >= TV.FIND_S) or tv.may_search(t))):
+                    (t0, x0, y0), (t1, x1, y1) = hist[0], hist[-1]
+                    if t1 - t0 >= 0.5:
+                        a_p = min(3.0, t - t1)                                   # age from the CAPTURE of the last frame
+                        pr = rot(x1 + (x1 - x0) / (t1 - t0) * a_p - ex_, y1 + (y1 - y0) / (t1 - t0) * a_p - ey_, -epsi)
+                        side_s = clip(-pr[1] * 0.5, mx)
+                        fwd_s = clip(pr[0] * 0.5, mx)
+                        if tilt > -80 and fwd_s < 0:
+                            fwd_s = 0.0                                          # -60: never back
+        if two and not tv.may_back() and fwd_s < 0:
+            fwd_s = 0.0
+        if fresh is None and (fwd_s or side_s) and blind_used >= BLIND_BUDGET:
+            fwd_s = side_s = 0.0                                                 # the same blind budget for everybody
+        # ---- the drone: speed lag; coasts during the drag ----
+        cbx, cby = fwd_s * sps, -side_s * sps
+        cwx, cwy = rot(cbx, cby, psi)
+        a = 1 - math.exp(-DT / tau)
+        vx += a * (cwx - vx)
+        vy += a * (cwy - vy)
+        wz += (1 - math.exp(-DT / TAU_YAW)) * (math.radians(yaw_dps) - wz)
+        if fresh is None:
+            blind_used += math.hypot(vx, vy) * DT
+        dx, dy, psi = dx + vx * DT, dy + vy * DT, psi + wz * DT
+        ox, oy = rot(cbx, cby, epsi)
+        ex_, ey_, epsi = ex_ + ox * DT, ey_ + oy * DT, epsi + math.radians(yaw_dps) * DT
+    if loss_start is not None:
+        losses.append(n * DT - loss_start)
+    m = max(1, len(ages))
+    res = {f"f{g}": 100 * sum(x <= g + 1e-9 for x in ages) / m for g in GRACES}
+    res.update(lpm=len(losses) / ((n * DT - WARM_S) / 60), longest=max(losses) if losses else 0.0,
+               rec5=100 * rec5 / len(losses) if losses else 100.0, head=100 * head_ok / det_n if det_n else 0.0,
+               switches=sw)
     return res
 
 
-def summ(runs, key):
-    vals = [r[key] for r in runs if r[key] is not None]
-    return statistics.mean(vals) if vals else float("nan")
+WALKS = [(k, s) for k in ("toward_under_past", "away_and_back", "out_side_and_back", "free", "corridor_turn", "stop_and_go")
+         for s in (0.6, 1.2)]
+STRATS = ["A", "A2", "F", "B", "B2", "C", "C2", "D", "E"]
+NAMES = {"A": "-90", "A2": "-90 +predict", "F": "-75", "B": "-60 turn", "B2": "-60 slide", "C": "two views",
+         "C2": "two views predictive", "D": "two views + search", "E": "two views + predict"}
+
+
+def base_cfg(gaps, **kw):
+    c = dict(h=H_DRONE, max_stick=OVH_MAX, tau=TAU_V, sps=SPEED_PER_STICK, gaps=gaps, switch=SWITCH_S, p_seen=P_SEEN)
+    c.update(kw)
+    return c
+
+
+def speed_cfg(gaps, v, **kw):
+    """top speed v m/s: stick limit raised (with the gain); above stick 1.0 not possible -> more speed per stick"""
+    st = v / SPEED_PER_STICK
+    return base_cfg(gaps, max_stick=min(1.0, st), sps=SPEED_PER_STICK if st <= 1 else v, **kw)
+
+
+def _job(args):
+    s, wk, sp, seed, cfg = args
+    path = walk(wk, sp, random.Random(1000 + seed), int((WARM_S + RUN_S) / DT))
+    return (s, wk, sp, seed), run(s, path, seed, cfg)
+
+
+def table(cfg, seeds, pool):
+    jobs = [(s, wk, sp, sd, cfg) for s in STRATS for wk, sp in WALKS for sd in range(seeds)]
+    return dict(pool.map(_job, jobs, chunksize=6))
+
+
+def mean_of(res, s, key, walks=None):
+    return statistics.mean(v[key] for (ss, wk, sp, sd), v in res.items() if ss == s and (walks is None or (wk, sp) in walks))
+
+
+def boot_diff(res, s, ref="A", key="f1.0", nb=2000):
+    """paired 95 % bootstrap interval of (s - ref) over the (walk, seed) units"""
+    d = [res[(s, wk, sp, sd)][key] - res[(ref, wk, sp, sd)][key] for (ss, wk, sp, sd) in res if ss == s]
+    r = random.Random(7)
+    ms = sorted(statistics.mean(r.choice(d) for _ in d) for _ in range(nb))
+    return statistics.mean(d), ms[int(0.025 * nb)], ms[int(0.975 * nb)]
 
 
 def main():
-    global P_DOWN, P_UNDER
-    out = os.path.join("..", "M05_data", "results", "strategy")
-    os.makedirs(out, exist_ok=True)
-    lines = ["# Which camera strategy loses the user least? (simulation, 13.12)", "",
-             "SIMULATION = estimated, not flown. Same walks + same random seeds for every strategy (20 seeds each).",
-             f"Measured inputs: delay {DELAY} s, switch {SWITCH_S} s, search turn {YAW_SEARCH} deg/s, HFOV {HFOV}, detection front "
-             f"{P_FRONT:.0%} / above {P_DOWN:.0%}. Estimated: VFOV {VFOV}, top speed (swept), misses in runs of ~{BLIND_SPELL_S:.0f} s.",
-             "VALIDATION (sim vs flight): user standing still under the drone, strategy A -> see the line below; flown 9.12 15:18 = 99.7 %.",
-             "'followed' = % of the 60 s the drone had the user (the number our flights report as FOLLOWING).", ""]
-    import random as _r
-    val = statistics.mean(run("A", np.zeros((600, 2)), _r.Random(sd), 0.8)["followed"] for sd in range(20))
-    lines += [f"- **Validation:** stand still under the drone, A: simulated **{val:.1f} %** vs flown **99.7 %** (9.12, Dareen).", ""]
-    print(lines[-2])
-    allres = {}
-    for v_slide in (0.8, 0.5, 1.2):
-        res = table(v_slide)
-        allres[v_slide] = res
-        lines += [f"## Slide speed {v_slide} m/s" + (" (main case)" if v_slide == 0.8 else " (sensitivity)"), "",
-                  "| walk | speed m/s | " + " | ".join(f"{s} {NAMES[s]}" for s in STRATS) + " |",
-                  "|---|---|" + "---|" * len(STRATS)]
+    gaps = load_gaps()
+    quick = "--quick" in sys.argv
+    seeds, sws = (5, 3) if quick else (20, 8)
+    os.makedirs(OUT, exist_ok=True)
+    L = ["# Which camera strategy loses the user least? Simulation v2 (13.12, after two external code reviews)", "",
+         "SIMULATION = estimated, not flown. Same walks + same random seeds for every strategy. "
+         f"Main case = the drone AS FLOWN: max stick {OVH_MAX} -> ~{OVH_MAX * SPEED_PER_STICK:.2f} m/s (measured 13.12), "
+         f"height {H_DRONE} m, VFOV {VFOV:.1f} (from HFOV {HFOV}), delay {DELAY} s, switch {SWITCH_S} s, YOLO gaps measured "
+         f"({len(gaps)} gaps <= {GAP_CAP:.0f} s, median {statistics.median(gaps):.2f} s). Estimated: speed lag {TAU_V} s, "
+         "speed above stick 0.15 (linear guess, swept).",
+         "'followed' = % of the time the controller had a fresh picture of him within the grace (1 s = main).", ""]
+    with Pool() as pool:
+        L += ["## Validation (sim vs flown, 9.12, camera straight down, ~2.2 m, strategy A as flown)", "",
+              "| case | flown (FOLLOWING per frame) | simulated grace 0 / 1 s |", "|---|---|---|"]
+        vcfg = base_cfg(gaps, h=2.2)
+        for kind, flown in (("stand", "99.7 % (15:18)"), ("steps_40cm", "92 % (13:56), 100 % (14:53, 15:07), Dareen"),
+                            ("steps_55cm", "12-30 % (16:26/16:28, Nimer, other room)")):
+            nn = int((WARM_S + (RUN_S if kind == "stand" else 98)) / DT)
+            rs = [run("A", walk(kind, 0.8, random.Random(s), nn), s, vcfg) for s in range(20)]
+            L.append(f"| {kind} | {flown} | {statistics.mean(r['f0.0'] for r in rs):.1f} / {statistics.mean(r['f1.0'] for r in rs):.1f} % |")
+            print(L[-1], flush=True)
+        L += ["", "Stand still set P_SEEN (calibration, not a check). The two step tests are the real check: nothing was tuned on them.", ""]
+        res = table(base_cfg(gaps), seeds, pool)
+        L += [f"## Main case: the drone as flown (max stick {OVH_MAX} = ~{OVH_MAX * SPEED_PER_STICK:.2f} m/s), "
+              f"{seeds} seeds x {len(WALKS)} walks", "",
+              "| strategy | followed % grace 0 / 0.5 / 1 / 2 s | vs A (grace 1 s), 95 % interval | losses/min | longest loss s | "
+              "losses back <= 5 s % | head in picture % | switches |", "|---|---|---|---|---|---|---|---|"]
+        for s in STRATS:
+            fs = " / ".join(f"{mean_of(res, s, f'f{g}'):.0f}" for g in GRACES)
+            dm, lo, hi = boot_diff(res, s) if s != "A" else (0, 0, 0)
+            L.append(f"| {s} {NAMES[s]} | {fs} | {'-' if s == 'A' else f'{dm:+.1f} [{lo:+.1f}, {hi:+.1f}]'} | "
+                     f"{mean_of(res, s, 'lpm'):.1f} | {mean_of(res, s, 'longest'):.1f} | {mean_of(res, s, 'rec5'):.0f} | "
+                     f"{mean_of(res, s, 'head'):.0f} | {mean_of(res, s, 'switches'):.1f} |")
+            print(L[-1], flush=True)
+        L += ["", "### Per walk (followed %, grace 1 s)", "", "| walk | speed m/s | " + " | ".join(STRATS) + " |",
+              "|---|---|" + "---|" * len(STRATS)]
         for wk, sp in WALKS:
-            cells = [f"{summ(res[(s, wk, sp)], 'followed'):.0f} % / {summ(res[(s, wk, sp)], 'losses'):.1f}" for s in STRATS]
-            lines.append(f"| {wk} | {sp} | " + " | ".join(cells) + " |")
-        avg = [statistics.mean(summ(res[(s, wk, sp)], "followed") for wk, sp in WALKS) for s in STRATS]
-        los = [statistics.mean(summ(res[(s, wk, sp)], "losses") for wk, sp in WALKS) for s in STRATS]
-        rq = [statistics.mean([x for x in (summ(res[(s, wk, sp)], "reacq") for wk, sp in WALKS) if x == x] or [float("nan")]) for s in STRATS]
-        nb = [statistics.mean(summ(res[(s, wk, sp)], "never_back") for wk, sp in WALKS) for s in STRATS]
-        lines += ["| **mean of all walks** | | " + " | ".join(f"**{a:.0f} % / {l:.1f}**" for a, l in zip(avg, los)) + " |", "",
-                  "Cells: followed % / losses per run.  Re-acquire median (s): " +
-                  ", ".join(f"{s} {r:.1f}" for s, r in zip(STRATS, rq)) + ".  Losses never recovered per run: " +
-                  ", ".join(f"{s} {b:.1f}" for s, b in zip(STRATS, nb)) + ".", ""]
-        print("\n".join(lines[-(len(WALKS) + 6):]))
-    # 13.12: the result depends on how well YOLO sees him FROM ABOVE (9.12: Dareen 92 %, Nimer 0-41 %) -> sweep it
-    keep = (P_DOWN, P_UNDER)
-    lines += ["## How much does the answer depend on YOLO seeing the user from above? (top speed 0.8 m/s)", "",
-              "| YOLO sees him from above (share of time) | " + " | ".join(f"{s} {NAMES[s]}" for s in STRATS) + " |",
-              "|---|" + "---|" * len(STRATS)]
-    for pd_, pu in ((0.97, 0.97), (0.92, 0.92), (0.70, 0.70), (0.40, 0.40), (0.20, 0.20)):
-        P_DOWN, P_UNDER = pd_, pu
-        res = table(0.8, seeds=12)
-        avg = [statistics.mean(summ(res[(s, wk, sp)], "followed") for wk, sp in WALKS) for s in STRATS]
-        lines.append(f"| {pd_:.0%} | " + " | ".join(f"{a:.0f} %" for a in avg) + " |")
-        print(lines[-1])
-    P_DOWN, P_UNDER = keep
-    lines += ["", "92 % = Dareen from above (9.12). 20-40 % = Nimer from above (9.12: 0-41 %). Mean followed % over all 8 walks.", ""]
-    open(os.path.join(out, "strategy_sim.md"), "w", encoding="utf-8").write("\n".join(lines) + "\n")
+            L.append(f"| {wk} | {sp} | " + " | ".join(f"{mean_of(res, s, 'f1.0', [(wk, sp)]):.0f}" for s in STRATS) + " |")
+        main_res = res
+
+        def sweep(title, var, cfgs):
+            L.extend(["", f"## {title} ({sws} seeds, followed % grace 1 s)", "", f"| {var} | " + " | ".join(STRATS) + " |",
+                      "|---|" + "---|" * len(STRATS)])
+            for lab, c in cfgs:
+                r = table(c, sws, pool)
+                L.append(f"| {lab} | " + " | ".join(f"{mean_of(r, s, 'f1.0'):.0f}" for s in STRATS) + " |")
+                print(title[:30], L[-1], flush=True)
+        sweep("How much of the body YOLO needs to see (VIS_MIN, calibrated 0.2 - the step validation is sensitive to it)", "VIS_MIN",
+              [(str(x), base_cfg(gaps, vis_min=x)) for x in (0.15, 0.2, 0.3)])
+        sweep("Top speed: raise the max stick (with the gain). Speed above stick 0.15 NOT measured (linear guess)", "top m/s",
+              [(f"{v:.2f}", speed_cfg(gaps, v)) for v in (0.09, 0.3, 0.6, 1.0)])
+        sweep("YOLO in view from above (Dareen good light 99.7 %; Nimer 9.12 much lower) - top speed as flown", "P above",
+              [(f"{p:.1%}", base_cfg(gaps, p_seen=p)) for p in (0.997, 0.92, 0.7, 0.4)])
+        sweep("YOLO from above at top speed 0.6 m/s", "P above",
+              [(f"{p:.1%}", speed_cfg(gaps, 0.6, p_seen=p)) for p in (0.997, 0.92, 0.7, 0.4)])
+        sweep("Speed lag of the drone (estimated), top speed 0.6 m/s", "tau s",
+              [(str(x), speed_cfg(gaps, 0.6, tau=x)) for x in (0.2, 0.4, 0.7)])
+        sweep("Height (YOLO assumed equally good at every height - NOT measured), top speed 0.6 m/s", "height m",
+              [(str(x), speed_cfg(gaps, 0.6, h=x)) for x in (2.2, 3.0, 4.0)])
+        sweep("Camera switch time (2.7 s measured), top speed 0.6 m/s", "switch s",
+              [(str(x), speed_cfg(gaps, 0.6, switch=x)) for x in (2.7, 1.0, 0.5)])
+    open(os.path.join(OUT, "strategy_sim.md"), "w", encoding="utf-8").write("\n".join(L) + "\n")
     try:
         import matplotlib
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
-        res = allres[0.8]
-        fig, ax = plt.subplots(figsize=(10, 4.5))
-        w = 0.16
-        x = np.arange(len(WALKS))
+        fig, ax = plt.subplots(figsize=(11, 4.5))
+        w = 0.09
         for j, s in enumerate(STRATS):
-            ax.bar(x + (j - 2) * w, [summ(res[(s, wk, sp)], "followed") for wk, sp in WALKS], w, label=f"{s} {NAMES[s]}")
-        ax.set_xticks(x)
-        ax.set_xticklabels([f"{wk.replace('_', ' ')}\n{sp} m/s" for wk, sp in WALKS], fontsize=7)
-        ax.set_ylabel("user followed, % of 60 s")
+            ax.bar([i + (j - 4) * w for i in range(len(WALKS))], [mean_of(main_res, s, "f1.0", [x]) for x in WALKS], w,
+                   label=f"{s} {NAMES[s]}")
+        ax.set_xticks(range(len(WALKS)))
+        ax.set_xticklabels([f"{wk.replace('_', ' ')}\n{sp}" for wk, sp in WALKS], fontsize=6)
+        ax.set_ylabel("followed %, grace 1 s")
         ax.set_ylim(0, 105)
-        ax.set_title("Camera strategy vs walk (simulation, 20 seeds each, slide 0.8 m/s)")
-        ax.legend(fontsize=7, ncol=5, loc="lower center", bbox_to_anchor=(0.5, -0.38))
+        ax.set_title("Simulation v2: strategy vs walk, drone as flown (max stick 0.15 = ~0.09 m/s)")
+        ax.legend(fontsize=6, ncol=5, loc="lower center", bbox_to_anchor=(0.5, -0.42))
         fig.tight_layout()
-        fig.savefig(os.path.join(out, "strategy_sim.png"), dpi=130)
+        fig.savefig(os.path.join(OUT, "strategy_sim.png"), dpi=130)
     except Exception as e:
         print("figure skipped:", e)
-    print("->", os.path.join(out, "strategy_sim.md"))
+    print("->", os.path.join(OUT, "strategy_sim.md"))
 
 
 if __name__ == "__main__":

@@ -486,7 +486,7 @@ def main():
             m05.TOP_VIEW = (to_view == "DOWN")              # straight down: search the turban in the whole box
             cam["settle_until"] = done_t + 1.0              # picture ~0.5 s late after the drag
             if fol.last_box is not None:                    # picture jumped: move the remembered box the same way
-                dy = g_step * H / 44.0               # VFOV ~44 deg (10.12 calibration, estimated)
+                dy = g_step * H / 47.5               # VFOV 47.5 deg = from the measured HFOV 76.1 on 16:9 (13.12 review; was 44)
                 lb = fol.last_box
                 fol.last_box = [lb[0], lb[1] + dy, lb[2], lb[3] + dy]
             if to_view == "FRONT":

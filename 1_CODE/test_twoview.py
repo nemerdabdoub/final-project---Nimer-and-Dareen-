@@ -154,7 +154,30 @@ check("empty DOWN: back to FRONT after 4 s", tv.update(10.0 + T.DOWN_EMPTY_S + 0
 tv = T.TwoView(-60)
 tv.done(10.0, "DOWN")
 tv.update(11.0, "FOLLOWING", (100, 400, 300, 600), 1000)
-check("seen in DOWN -> no empty switch", tv.update(20.0, "LOST", None, 1000) is None)
+check("seen in DOWN recently -> no empty switch yet", tv.update(13.0, "LOST", None, 1000) is None)
+# 13.12 review 2: one short sighting must NOT keep it DOWN forever (was: stayed DOWN, blind)
+check("seen once, then 4 s empty -> back to FRONT", tv.update(20.0, "LOST", None, 1000) == "FRONT" and tv.why == "empty")
+
+# 28 review 2: UNSURE (short gap) is not 'vanished' - only LOST is
+tv = T.TwoView(-60)
+for k in range(15):
+    tv.update(10.0 + k * 0.1, "FOLLOWING", (100, 700, 300, 900), 1000)   # stable, low in the picture, not touching the edge
+check("UNSURE at the bottom -> no switch", tv.update(11.6, "UNSURE", None, 1000) is None)
+check("LOST at the bottom -> DOWN", tv.update(11.7, "LOST", None, 1000) == "DOWN" and tv.why == "vanished")
+
+# 29 review 2: a gap during the cool-down restarts the stability count
+tv = T.TwoView(-60)
+tv.done(10.0, "FRONT")
+tv.update(10.1, "FOLLOWING", (100, 700, 300, 900), 1000)
+tv.update(11.0, "LOST", None, 1000)
+tv.update(12.8, "FOLLOWING", (100, 700, 300, 900), 1000)
+check("cool-down gap: one frame is not 'stable'", tv.last_seen[2] is False)
+
+# 30 review 2: failed drag -> camera angle unknown -> no backing
+tv = T.TwoView(-60)
+tv.done(10.0, "DOWN")
+tv.failed()
+check("failed drag -> may_back False", tv.may_back() is False)
 
 # 26 empty -> FRONT is not a 'vanished' switch -> no creep
 tv = T.TwoView(-60)

@@ -1,3 +1,36 @@
+# UPDATE 13.12 midday - SIMULATION v2 (after 2 external AI code reviews) - REPLACES the v1 conclusions below
+
+**v1 was wrong in its main conclusion.** Two AI reviewers (ChatGPT, Gemini) read the code; we checked every claim and rebuilt the
+simulation (`1_CODE/view_strategy_sim.py` v2, table `M05_data/results/strategy/strategy_sim.md`). Two new MEASUREMENTS from our
+own 9.12/10.12 flights decided most of it:
+- **YOLO gaps (614 gaps, 28 flights): median 0.12 s, 80 % < 0.5 s** (v1 guessed 3 s blind runs).
+- **Overhead slide speed at the flight's max stick 0.15: ~0.09 m/s** (9.12 videos, 60 cm tiles; v1 assumed 0.8 m/s = 9x too fast).
+- Physics fixed: head/body projection (pinhole, VFOV 47.5 from HFOV 76.1), real overhead controller, speed lag, delayed
+  picture only, same blind budget for all, fair start, 4 grace times, longest loss, 95 % intervals.
+
+**Validation on 3 flown points (9.12, ~2.2 m, A):** stand 99.7 % -> sim 99.5 % (calibration); Dareen 40 cm steps 92-100 % ->
+sim 99.6 %; Nimer 55 cm steps 12-30 % -> sim 18.8 %. Needed one calibrated value: YOLO must see >= 20 % of the body box
+(0.5 gave 9 % on Dareen's steps). Sharp edge: 0.15 or 0.25 break the Nimer match -> the model is right in mechanism
+(he steps out of view faster than the drone slides) but fragile in that one number.
+
+**Results (simulation, estimated):**
+1. **With the drone as flown (0.09 m/s), every strategy loses a WALKING user most of the time** (32-59 %). Fixed -60 with
+   turning (B) is best (+20 points vs straight down, 95 % interval +18..+22) because TURNING is fast (~22-30 deg/s) while
+   SLIDING is 0.09 m/s. Straight down (A) is worst. **v1's "straight down wins" came from the 0.8 m/s guess.**
+2. **The biggest lever is the slide speed, not the camera:** at 0.6 m/s straight down jumps to 74 % and becomes best
+   (if YOLO from above >= 92 %); at 0.3 m/s it is not enough (47 %). Unknown: stick -> speed above 0.15, and the lag
+   (lag 0.7 s instead of 0.4 drops A from 74 to 50 %).
+3. Two views lose with the 2.7 s switch; with a 1 s switch the predictive two-view (C2) reaches 78 %, with 0.5 s ~76-79 %.
+4. -75 fixed sits between (43 % as flown, 58 % at 0.6 m/s). Prediction when lost adds only ~2 points.
+5. Higher (4 m) helps every strategy in the sim, but YOLO at 4 m is NOT modelled (9.12 Nimer high: worse).
+
+**What it means for 16.12:** the one measurement that decides the camera strategy = **stick -> speed (locked test C3:
+stick 0.15 / 0.25 / 0.4, 2 s each, tiles on the side video) + the lag**. Expect test 4 WALK straight down at the flown
+max stick to lose a walking user (sim ~20-40 %) - that is a known speed limit, not a tracker bug.
+Honest status: simulation only; validated on 3 still/step flights, not yet on walking flights (16.12 gives those).
+
+---
+
 # Which camera strategy loses the user least? - simulation 13.12 (Dareen)
 
 Script `1_CODE/view_strategy_sim.py` (~2 min). Tables: `M05_data/results/strategy/strategy_sim.md`, figure `strategy_sim.png`.

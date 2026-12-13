@@ -134,15 +134,18 @@ def base_id(tid):
         return tid[:-2]
     if tid.endswith("HF") and tid[:-2] in TESTS:          # (H is always full screen anyway)
         return tid[:-2]
-    return tid[:-1] if tid[-1:] in ("F", "S", "V", "T", "H") and tid[:-1] in TESTS else tid   # 13.12: 'A1H' = STAND HIGH (~4 m)   # 13.12: 'A2T' = test 2 + TURBAN FIRST (A/B D1)
+    return tid[:-1] if tid[-1:] in ("F", "S", "V", "T", "H", "W") and tid[:-1] in TESTS else tid   # 13.12: 'A1H' = STAND HIGH (~4 m)   # 13.12: 'A2T' = test 2 + TURBAN FIRST (A/B D1)
 
 
 # 12.12 (Dareen): SIMPLE names for people (menu + voice). Number = the test; F + number = the same test in FULL SCREEN.
 # Files / results keep the internal ids (A1 ... A6, A1F ..., A3S) so old and new results still match.
 # 13.12 (Dareen): numbers = the ORDER on the flight day (1 first ... 8 last); 9 = later day (needs a 3rd person)
-SIMPLE = {"A1": "1", "A1H": "2", "A2": "3", "A3": "4", "A4": "5", "A3S": "6", "A3V": "7", "A2T": "8", "A6": "9", "A5": "10"}
+SIMPLE = {"A1": "1", "A1H": "2", "A2": "3", "A3": "4", "A4": "5", "A3S": "6", "A3V": "7", "A2T": "8", "A6": "9", "A5": "10",
+          "A3W": "4W"}
+FAST = "--ovh-k 1.0 --ovh-max 0.30"   # 13.12 4W WALK FAST: max slide stick 0.30 (gain scaled: full stick at the same offset). Sim v2:
+                                      # at 0.09 m/s (stick 0.15) a walker is lost; ONLY if test S showed stick 0.25-0.40 moves smoothly
 WORDS = {"1": "STAND", "2": "STAND HIGH", "3": "STEPS", "4": "WALK", "5": "OUT AND BACK", "6": "LOOK STEEP", "7": "TWO VIEWS",
-         "8": "STEPS WITH TURBAN FIRST", "9": "FREE WALK", "10": "CROSSING"}
+         "8": "STEPS WITH TURBAN FIRST", "9": "FREE WALK", "10": "CROSSING", "4W": "WALK FAST"}
 HIGH = "--climb-target 400 --climb-stop-cm 440 --climb-max 20"   # 13.12 STAND HIGH: ~4 m (ceiling must be >= 5 m); full screen -> H logged
 
 
@@ -175,6 +178,8 @@ def command(tid, extra=""):
         extra = (OPEN_DECISIONS["D2 camera steep"] + " --two-view --search-lost " + extra).strip()     # 13.12 test 8 TWO VIEWS (+ search: turn toward her side after the views found nobody)
     if tid.endswith("H") and tid != base_id(tid):        # 13.12 STAND HIGH: same stand, ~4 m, FULL SCREEN so the height H is read + logged
         return command(tid[:-1] + "F", (HIGH + " " + extra).strip()).replace(f"--test {tid[:-1]}F", f"--test {tid}")
+    if tid.endswith("W") and tid != base_id(tid):        # 13.12 4W WALK FAST: test 4 with the faster slide
+        return command(tid[:-1], (FAST + " " + extra).strip()).replace(f"--test {tid[:-1]} ", f"--test {tid} ")
     if tid.endswith("T") and tid != base_id(tid):
         extra = (OPEN_DECISIONS["D1 turban first"] + " " + extra).strip()   # 13.12: T2/T3 = A/B of the turban-first backup (Nimer from above)
     if tid.endswith("S") and tid != base_id(tid):

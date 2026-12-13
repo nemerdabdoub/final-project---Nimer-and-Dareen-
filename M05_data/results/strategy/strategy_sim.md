@@ -1,69 +1,104 @@
-# Which camera strategy loses the user least? (simulation, 13.12)
+# Which camera strategy loses the user least? Simulation v2 (13.12, after two external code reviews)
 
-SIMULATION = estimated, not flown. Same walks + same random seeds for every strategy (20 seeds each).
-Measured inputs: delay 0.55 s, switch 2.7 s, search turn 22.0 deg/s, HFOV 76.1, detection front 99% / above 92%. Estimated: VFOV 44.0, top speed (swept), misses in runs of ~3 s.
-VALIDATION (sim vs flight): user standing still under the drone, strategy A -> see the line below; flown 9.12 15:18 = 99.7 %.
-'followed' = % of the 60 s the drone had the user (the number our flights report as FOLLOWING).
+SIMULATION = estimated, not flown. Same walks + same random seeds for every strategy. Main case = the drone AS FLOWN: max stick 0.15 -> ~0.09 m/s (measured 13.12), height 3.0 m, VFOV 47.5 (from HFOV 76.1), delay 0.55 s, switch 2.7 s, YOLO gaps measured (565 gaps <= 3 s, median 0.10 s). Estimated: speed lag 0.4 s, speed above stick 0.15 (linear guess, swept).
+'followed' = % of the time the controller had a fresh picture of him within the grace (1 s = main).
 
-- **Validation:** stand still under the drone, A: simulated **94.9 %** vs flown **99.7 %** (9.12, Dareen).
+## Validation (sim vs flown, 9.12, camera straight down, ~2.2 m, strategy A as flown)
 
-## Slide speed 0.8 m/s (main case)
+| case | flown (FOLLOWING per frame) | simulated grace 0 / 1 s |
+|---|---|---|
+| stand | 99.7 % (15:18) | 99.5 / 99.9 % |
+| steps_40cm | 92 % (13:56), 100 % (14:53, 15:07), Dareen | 99.6 / 99.9 % |
+| steps_55cm | 12-30 % (16:26/16:28, Nimer, other room) | 18.8 / 20.6 % |
 
-| walk | speed m/s | A fixed -90 | B fixed -60 | C two views | D two views + search turn | E two views + go to predicted |
-|---|---|---|---|---|---|---|
-| toward_under_past | 0.6 | 89 % / 1.1 | 27 % / 3.0 | 66 % / 2.8 | 66 % / 2.8 | 35 % / 3.0 |
-| toward_under_past | 1.2 | 46 % / 4.8 | 38 % / 4.1 | 37 % / 4.0 | 37 % / 4.0 | 40 % / 7.7 |
-| away_and_back | 0.6 | 88 % / 1.0 | 40 % / 3.0 | 37 % / 3.1 | 39 % / 3.2 | 64 % / 2.6 |
-| away_and_back | 1.2 | 37 % / 7.5 | 40 % / 4.0 | 39 % / 4.0 | 39 % / 4.0 | 44 % / 9.8 |
-| out_side_and_back | 0.6 | 93 % / 1.0 | 29 % / 3.0 | 68 % / 2.7 | 67 % / 2.9 | 38 % / 3.0 |
-| out_side_and_back | 1.2 | 94 % / 1.1 | 33 % / 6.0 | 59 % / 9.5 | 60 % / 9.3 | 57 % / 10.4 |
-| free | 0.8 | 85 % / 1.3 | 48 % / 1.6 | 59 % / 1.8 | 60 % / 2.4 | 64 % / 2.0 |
-| free | 1.2 | 48 % / 3.2 | 35 % / 3.1 | 35 % / 2.7 | 41 % / 3.0 | 52 % / 3.9 |
-| **mean of all walks** | | **72 % / 2.6** | **36 % / 3.5** | **50 % / 3.8** | **51 % / 4.0** | **49 % / 5.3** |
+Stand still set P_SEEN (calibration, not a check). The two step tests are the real check: nothing was tuned on them.
 
-Cells: followed % / losses per run.  Re-acquire median (s): A 5.5, B 13.3, C 10.4, D 8.0, E 6.7.  Losses never recovered per run: A 0.4, B 0.8, C 0.4, D 0.4, E 0.5.
+## Main case: the drone as flown (max stick 0.15 = ~0.09 m/s), 20 seeds x 12 walks
 
-## Slide speed 0.5 m/s (sensitivity)
+| strategy | followed % grace 0 / 0.5 / 1 / 2 s | vs A (grace 1 s), 95 % interval | losses/min | longest loss s | losses back <= 5 s % | head in picture % | switches |
+|---|---|---|---|---|---|---|---|
+| A -90 | 32 / 36 / 40 / 47 | - | 4.3 | 15.9 | 20 | 59 | 0.0 |
+| A2 -90 +predict | 34 / 38 / 42 / 49 | +1.9 [+1.6, +2.2] | 4.5 | 15.4 | 22 | 53 | 0.0 |
+| F -75 | 35 / 39 / 43 / 51 | +3.6 [+3.0, +4.2] | 4.6 | 15.0 | 21 | 58 | 0.0 |
+| B -60 turn | 52 / 56 / 59 / 66 | +19.8 [+17.8, +21.9] | 4.2 | 12.1 | 46 | 43 | 0.0 |
+| B2 -60 slide | 47 / 52 / 56 / 64 | +16.3 [+14.0, +18.7] | 5.2 | 13.5 | 58 | 48 | 0.0 |
+| C two views | 43 / 48 / 52 / 61 | +12.5 [+10.3, +14.9] | 5.1 | 12.3 | 45 | 46 | 4.8 |
+| C2 two views predictive | 40 / 45 / 50 / 59 | +10.1 [+7.5, +12.8] | 5.6 | 12.5 | 50 | 38 | 5.4 |
+| D two views + search | 39 / 44 / 48 / 56 | +8.5 [+6.5, +10.6] | 4.9 | 14.6 | 40 | 45 | 4.7 |
+| E two views + predict | 44 / 49 / 53 / 62 | +13.7 [+11.2, +16.2] | 5.0 | 12.0 | 45 | 47 | 5.0 |
 
-| walk | speed m/s | A fixed -90 | B fixed -60 | C two views | D two views + search turn | E two views + go to predicted |
-|---|---|---|---|---|---|---|
-| toward_under_past | 0.6 | 66 % / 3.3 | 27 % / 3.0 | 42 % / 4.9 | 65 % / 2.9 | 43 % / 4.2 |
-| toward_under_past | 1.2 | 47 % / 4.5 | 38 % / 4.1 | 37 % / 4.0 | 37 % / 4.0 | 33 % / 7.8 |
-| away_and_back | 0.6 | 68 % / 2.6 | 40 % / 3.0 | 37 % / 3.1 | 30 % / 3.0 | 50 % / 4.0 |
-| away_and_back | 1.2 | 37 % / 7.8 | 40 % / 5.0 | 39 % / 5.0 | 39 % / 5.0 | 44 % / 9.8 |
-| out_side_and_back | 0.6 | 93 % / 1.1 | 30 % / 3.0 | 52 % / 4.0 | 67 % / 2.9 | 52 % / 5.0 |
-| out_side_and_back | 1.2 | 93 % / 2.6 | 35 % / 6.0 | 35 % / 6.0 | 37 % / 5.8 | 45 % / 8.7 |
-| free | 0.8 | 55 % / 2.5 | 53 % / 2.3 | 55 % / 2.5 | 60 % / 2.6 | 61 % / 2.7 |
-| free | 1.2 | 42 % / 3.8 | 31 % / 3.2 | 38 % / 4.0 | 43 % / 4.2 | 44 % / 4.4 |
-| **mean of all walks** | | **63 % / 3.5** | **37 % / 3.7** | **42 % / 4.2** | **47 % / 3.8** | **47 % / 5.8** |
+### Per walk (followed %, grace 1 s)
 
-Cells: followed % / losses per run.  Re-acquire median (s): A 5.6, B 11.9, C 8.9, D 9.1, E 4.8.  Losses never recovered per run: A 0.4, B 0.8, C 0.6, D 0.6, E 0.5.
+| walk | speed m/s | A | A2 | F | B | B2 | C | C2 | D | E |
+|---|---|---|---|---|---|---|---|---|---|---|
+| toward_under_past | 0.6 | 33 | 36 | 29 | 48 | 48 | 30 | 30 | 35 | 29 |
+| toward_under_past | 1.2 | 44 | 47 | 41 | 38 | 34 | 37 | 41 | 37 | 37 |
+| away_and_back | 0.6 | 43 | 43 | 48 | 57 | 57 | 70 | 72 | 74 | 64 |
+| away_and_back | 1.2 | 40 | 40 | 44 | 43 | 53 | 52 | 50 | 52 | 53 |
+| out_side_and_back | 0.6 | 69 | 69 | 70 | 100 | 74 | 71 | 54 | 71 | 74 |
+| out_side_and_back | 1.2 | 73 | 72 | 74 | 95 | 74 | 60 | 58 | 63 | 60 |
+| free | 0.6 | 19 | 21 | 21 | 65 | 46 | 50 | 46 | 52 | 54 |
+| free | 1.2 | 23 | 23 | 26 | 52 | 44 | 50 | 40 | 44 | 51 |
+| corridor_turn | 0.6 | 24 | 26 | 30 | 43 | 44 | 32 | 30 | 21 | 33 |
+| corridor_turn | 1.2 | 27 | 30 | 32 | 30 | 24 | 32 | 18 | 24 | 29 |
+| stop_and_go | 0.6 | 42 | 45 | 52 | 72 | 87 | 83 | 85 | 68 | 84 |
+| stop_and_go | 1.2 | 40 | 46 | 52 | 71 | 89 | 61 | 74 | 37 | 75 |
 
-## Slide speed 1.2 m/s (sensitivity)
+## How much of the body YOLO needs to see (VIS_MIN, calibrated 0.2 - the step validation is sensitive to it) (8 seeds, followed % grace 1 s)
 
-| walk | speed m/s | A fixed -90 | B fixed -60 | C two views | D two views + search turn | E two views + go to predicted |
-|---|---|---|---|---|---|---|
-| toward_under_past | 0.6 | 91 % / 1.1 | 27 % / 3.0 | 67 % / 2.7 | 67 % / 2.7 | 35 % / 3.0 |
-| toward_under_past | 1.2 | 46 % / 4.8 | 38 % / 4.1 | 37 % / 4.0 | 37 % / 4.0 | 43 % / 7.7 |
-| away_and_back | 0.6 | 88 % / 0.9 | 40 % / 3.0 | 37 % / 3.1 | 40 % / 3.2 | 64 % / 2.6 |
-| away_and_back | 1.2 | 37 % / 7.5 | 39 % / 4.0 | 39 % / 4.0 | 39 % / 4.0 | 45 % / 8.8 |
-| out_side_and_back | 0.6 | 93 % / 1.0 | 29 % / 3.0 | 68 % / 2.6 | 68 % / 2.8 | 38 % / 3.0 |
-| out_side_and_back | 1.2 | 94 % / 1.1 | 33 % / 6.0 | 56 % / 9.6 | 57 % / 9.3 | 55 % / 10.4 |
-| free | 0.8 | 85 % / 1.1 | 51 % / 1.6 | 60 % / 1.8 | 61 % / 2.2 | 70 % / 2.2 |
-| free | 1.2 | 51 % / 3.1 | 30 % / 2.6 | 33 % / 2.5 | 42 % / 3.0 | 63 % / 4.0 |
-| **mean of all walks** | | **73 % / 2.6** | **36 % / 3.4** | **50 % / 3.8** | **51 % / 3.9** | **52 % / 5.2** |
+| VIS_MIN | A | A2 | F | B | B2 | C | C2 | D | E |
+|---|---|---|---|---|---|---|---|---|---|
+| 0.15 | 42 | 44 | 46 | 65 | 61 | 55 | 52 | 55 | 55 |
+| 0.2 | 40 | 42 | 43 | 60 | 56 | 52 | 50 | 49 | 53 |
+| 0.3 | 36 | 37 | 39 | 51 | 48 | 45 | 44 | 39 | 47 |
 
-Cells: followed % / losses per run.  Re-acquire median (s): A 5.7, B 13.6, C 10.9, D 8.3, E 6.6.  Losses never recovered per run: A 0.4, B 0.8, C 0.4, D 0.4, E 0.5.
+## Top speed: raise the max stick (with the gain). Speed above stick 0.15 NOT measured (linear guess) (8 seeds, followed % grace 1 s)
 
-## How much does the answer depend on YOLO seeing the user from above? (top speed 0.8 m/s)
+| top m/s | A | A2 | F | B | B2 | C | C2 | D | E |
+|---|---|---|---|---|---|---|---|---|---|
+| 0.09 | 40 | 42 | 43 | 60 | 56 | 52 | 50 | 49 | 53 |
+| 0.30 | 47 | 49 | 47 | 58 | 58 | 51 | 52 | 52 | 50 |
+| 0.60 | 74 | 75 | 58 | 57 | 61 | 52 | 46 | 55 | 54 |
+| 1.00 | 72 | 73 | 68 | 56 | 61 | 44 | 43 | 49 | 44 |
 
-| YOLO sees him from above (share of time) | A fixed -90 | B fixed -60 | C two views | D two views + search turn | E two views + go to predicted |
-|---|---|---|---|---|---|
-| 97% | 76 % | 37 % | 52 % | 53 % | 51 % |
-| 92% | 69 % | 37 % | 50 % | 51 % | 50 % |
-| 70% | 49 % | 37 % | 41 % | 43 % | 41 % |
-| 40% | 35 % | 37 % | 35 % | 38 % | 36 % |
-| 20% | 25 % | 37 % | 31 % | 33 % | 33 % |
+## YOLO in view from above (Dareen good light 99.7 %; Nimer 9.12 much lower) - top speed as flown (8 seeds, followed % grace 1 s)
 
-92 % = Dareen from above (9.12). 20-40 % = Nimer from above (9.12: 0-41 %). Mean followed % over all 8 walks.
+| P above | A | A2 | F | B | B2 | C | C2 | D | E |
+|---|---|---|---|---|---|---|---|---|---|
+| 99.7% | 40 | 42 | 43 | 60 | 56 | 52 | 50 | 49 | 53 |
+| 92.0% | 39 | 41 | 43 | 60 | 56 | 51 | 50 | 48 | 52 |
+| 70.0% | 37 | 39 | 41 | 60 | 56 | 49 | 49 | 46 | 51 |
+| 40.0% | 34 | 35 | 40 | 60 | 56 | 47 | 48 | 44 | 49 |
 
+## YOLO from above at top speed 0.6 m/s (8 seeds, followed % grace 1 s)
+
+| P above | A | A2 | F | B | B2 | C | C2 | D | E |
+|---|---|---|---|---|---|---|---|---|---|
+| 99.7% | 74 | 75 | 58 | 57 | 61 | 52 | 46 | 55 | 54 |
+| 92.0% | 60 | 61 | 56 | 57 | 61 | 51 | 47 | 53 | 53 |
+| 70.0% | 47 | 47 | 50 | 57 | 61 | 49 | 47 | 51 | 50 |
+| 40.0% | 38 | 39 | 46 | 57 | 61 | 44 | 42 | 46 | 45 |
+
+## Speed lag of the drone (estimated), top speed 0.6 m/s (8 seeds, followed % grace 1 s)
+
+| tau s | A | A2 | F | B | B2 | C | C2 | D | E |
+|---|---|---|---|---|---|---|---|---|---|
+| 0.2 | 76 | 76 | 74 | 60 | 60 | 55 | 57 | 54 | 57 |
+| 0.4 | 74 | 75 | 58 | 57 | 61 | 52 | 46 | 55 | 54 |
+| 0.7 | 50 | 52 | 55 | 59 | 61 | 52 | 46 | 54 | 53 |
+
+## Height (YOLO assumed equally good at every height - NOT measured), top speed 0.6 m/s (8 seeds, followed % grace 1 s)
+
+| height m | A | A2 | F | B | B2 | C | C2 | D | E |
+|---|---|---|---|---|---|---|---|---|---|
+| 2.2 | 24 | 24 | 28 | 37 | 34 | 34 | 32 | 37 | 34 |
+| 3.0 | 74 | 75 | 58 | 57 | 61 | 52 | 46 | 55 | 54 |
+| 4.0 | 81 | 82 | 82 | 70 | 76 | 69 | 74 | 71 | 67 |
+
+## Camera switch time (2.7 s measured), top speed 0.6 m/s (8 seeds, followed % grace 1 s)
+
+| switch s | A | A2 | F | B | B2 | C | C2 | D | E |
+|---|---|---|---|---|---|---|---|---|---|
+| 2.7 | 74 | 75 | 58 | 57 | 61 | 52 | 46 | 55 | 54 |
+| 1.0 | 74 | 75 | 58 | 57 | 61 | 60 | 78 | 66 | 63 |
+| 0.5 | 74 | 75 | 58 | 57 | 61 | 76 | 79 | 76 | 77 |

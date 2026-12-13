@@ -1,38 +1,47 @@
 # Flight day Wed 16.12 + results Thu 17.12 (Dareen, 13.12 - replaces `old/PLAN_16-17.12_Nimer_Dareen.md`)
 
-**The flight day answers 3 questions. Nothing else.**
+**The flight day answers 4 questions. Nothing else.**
 1. Does the drone hold the user from above, steady, and follow single steps? (Gabi)
-2. Does it keep the user for 60 s of walking and find him again when he leaves? (work plan)
-3. Does YOLO see the user >= 90 % with the camera at -60, and does the TWO VIEWS camera switch work in the air?
+2. **How fast does the drone really slide per stick?** (NEW 13.12 - decides the camera strategy, see below)
+3. Does it keep the user for 60 s of walking and find him again when he leaves? (work plan)
+4. Does YOLO see the user >= 90 % with the camera at -60, and does the TWO VIEWS camera switch work in the air?
 
-## The tests (`TEST_SET.bat` - type the number). The number IS the order of the day. Nothing added on the day.
-| Type | Test | Answers | The user does | Pass |
-|---|---|---|---|---|
-| 0 | CHECK (ground, no flight) | safety | nothing | all OK, battery >= 30 % |
-| 1 | STAND 60 s (~3 m) | Q1 | stands still under the drone | kept >= 95 % |
-| 2 | STAND HIGH 60 s (~4 m, FULL SCREEN so the height is logged; only if the ceiling >= 5 m) | height | the same | kept % vs test 1 -> how high YOLO still sees him |
-| 3 | STEPS | Q1 | 3 away, 3 right, 3 left (the voice says when) | every move the right way, kept >= 80 % |
-| 4 | WALK 60 s | Q2 | slow walk, then normal (voice) | losses <= 5, all recovered |
-| 5 | OUT AND BACK | Q2 | walks out left, back, out right, back (voice) | found again both times |
-| 6 | LOOK STEEP (drone hovers still ~3 m, camera -60) | Q3 | stands 1 m in front, small steps when the voice says | YOLO finds him >= 90 % |
-| 7 | TWO VIEWS (camera -60 <-> -90 by itself; lost plan + search turn) | Q3 | the walk of 4 | right switches, kept %, 0 blind backing |
-| 8 | STEPS WITH TURBAN FIRST (test 3 again, turban backup on = A/B, same place) | Q1 | same as 3 | kept % vs test 3 - ONLY if test 3 was < 80 % |
-| 9 | FREE WALK (the user walks freely, the drone follows) | Q2 | walks where he likes: turns, stops, speed changes | kept %, losses, all found again |
+**Why the speed test is new (13.12, simulation v2 after 2 external code reviews):** the drone slides only ~0.09 m/s at the max
+overhead stick we fly with (0.15; measured from the 9.12 videos). At that speed EVERY camera strategy loses a walking user
+(simulated 32-59 %); at ~0.6 m/s straight down would be best (74 %). So the camera choice waits for one number: stick -> speed.
+**Expect test 4 WALK to lose the user (simulated ~20-40 %) = the speed limit, NOT a tracker bug.** Details: `M06_strategy_sim_13.12.md`.
 
-- MUST = 0, 1, 3, 4, 5. Then 2 (right after 1, same battery, if the ceiling allows), 6, 7, 8, 9 only with battery left (8 only if test 3
-  was < 80 %). About 3 batteries for all.
-- **Why 2 (height):** simulation 13.12: higher = the drone sees a bigger floor patch -> a walker stays in view longer (normal walking,
-  straight down: 2 m 41 %, 3 m 55 %, 4 m 68 %, 5 m 77 %, estimated) - but the user gets smaller, so YOLO sees him worse. Tests 1 + 2 measure
-  how fast YOLO drops with height -> the height choice becomes a measured decision. Keep >= 1 m below the ceiling.
-- 6 is a hover, not a follow: it measures only "does YOLO see him at -60" (clean). At -60 from 3 m the WHOLE person is in the picture
-  only ~0.5-1.5 m in front (computed) -> in 6 the user stays within 2 small steps.
-- 7 is ready: shelf-tested on the real gimbal 13.12 (2.7 s per switch, both layouts, right way every time), simulator OK, 39/39 checks.
-  Start it in the MIDDLE of the hall (the search turns on the spot).
-  Simulation 13.12 (`M06_strategy_sim_13.12.md`): if YOLO sees the user >= 70 % from above, camera fixed straight down beats two views
-  (69 vs 51 %) -> test 7 is a CHECK of the simulation, not the expected winner. With a ~1 s switch the two views + prediction would
-  reach 72 % (simulated) -> worth checking if DJI Fly has a gimbal speed setting.
+## The tests in order (`TEST_SET.bat` - type the name)
+
+| # | Test | What the user does | What it measures | PASS | Must? | Sim predicts |
+|---|---|---|---|---|---|---|
+| 0 | CHECK (ground) | nothing | safety, cable pull | all OK, battery >= 30 % | MUST | - |
+| 1 | STAND 60 s (~3 m) | stands still under the drone | holding still (Gabi) | kept >= 95 % | MUST | ~99 % |
+| **S** | **SPEED** (new) | **stands far away, out of the way** | **m/s at sticks 0.15 / 0.25 / 0.40, sideways then forward** | **table stick -> m/s, smooth, no drift** | **MUST** | 0.15 = ~0.09 m/s |
+| 2 | STAND HIGH 60 s (~4 m, full screen) | the same | how YOLO drops with height | kept % vs test 1 | if ceiling >= 5 m | not modelled |
+| 3 | STEPS | 3 away, 3 right, 3 left (voice) | single steps (Gabi) | right way, kept >= 80 % | MUST | ~99 % (40 cm steps) |
+| 4 | WALK 60 s | slow, then normal (voice) | walking, max stick 0.15 | losses <= 5, all found | MUST | **~20-40 % (too slow)** |
+| **4W** | **WALK FAST** (new) | the walk of 4 | **the same walk, max stick 0.30** | kept % vs test 4 | **only if S showed 0.25-0.40 smooth + big room** | better than 4 if S >= 0.3 m/s |
+| 5 | OUT AND BACK | out left, back, out right, back | finding him again | found both times | MUST | - |
+| 6 | LOOK STEEP (hover, camera -60) | 1 m in front, small steps | YOLO at -60 | YOLO >= 90 % | battery left | - |
+| 7 | TWO VIEWS | the walk of 4 | camera switch in the air | right switches, 0 blind backing | battery left | loses at 2.7 s/switch |
+| 8 | STEPS + TURBAN FIRST | as 3 | turban backup A/B | kept % vs 3 | only if 3 < 80 % | - |
+| 9 | FREE WALK | walks freely | full tracker | kept %, losses, all found | battery left | - |
+
+- **MUST = 0, 1, S, 3, 4, 5.** Then 4W (only if S allows), 2, 6, 7, 8, 9 with battery left. About 3 batteries.
+- **S SPEED (~2 x 1 min, two take-offs; the side/forward ladder was never flown - the yaw ladder was, 10.12):** the drone takes off by itself (~1.5 m), camera goes straight down, then slides by itself
+  +0.15, -0.15, +0.25, -0.25, +0.40, -0.40 (1.5 s each, comes back to the start), first sideways, then forward. Needs **2 m free
+  on every side**, nobody near, floor with tiles/lines. The laptop prints the m/s table at the end. The side video also shows it.
+  **Stop at once (Esc / phone) if it drifts or moves faster than walking.** This is test C3 of the locked test list.
+- **4W only if S shows:** stick 0.25-0.40 gives a smooth, controlled slide (no jumps), the room is big, and the other person says OK.
+- **Why 2 (height):** a bigger floor patch from higher up (sim: 4 m helps every strategy) - but the user gets smaller and YOLO at 4 m is
+  NOT in the simulation (9.12: Nimer high = worse). Tests 1 + 2 measure it. Keep >= 1 m below the ceiling.
+- 6 is a hover, not a follow: it measures only "does YOLO see him at -60" (clean). At -60 from 3 m the whole person is in the picture
+  only ~0.2-2 m in front (computed, sim v2) -> in 6 the user stays within 2 small steps.
+- 7 is ready: shelf-tested (2.7 s per switch), 4 bugs fixed after the code review (13.12), 44/44 checks. Start it in the MIDDLE of the hall.
+  Simulation v2: with the 2.7 s switch two views lose; with ~1 s they would win -> worth checking if DJI Fly has a gimbal speed setting.
 - Later day: 10 CROSSING (needs a 3rd person). F + number = the same test in full screen (F1, F3, F4, F5, F7, F9, F10).
-  (Inside the files the old ids stay: 1 = A1, 2 = A1H, 3-5 = A2-A4, 6 = A3S, 7 = A3V, 8 = A2T, 9 = A6, 10 = A5.)
+  (Inside the files the old ids stay: 1 = A1, 2 = A1H, 3-5 = A2-A4, 4W = A3W, 6 = A3S, 7 = A3V, 8 = A2T, 9 = A6, 10 = A5.)
 
 ## Free (no extra flying, no extra thinking)
 - ArUco marker flat on the floor near the user's spot in every test -> target data for 21.12.
@@ -49,7 +58,7 @@ Roles: either of us can be pilot or user - decided on the day.
 2. No code changes, no new ideas on the day -> ideas go on a paper list.
 3. Each test max one repeat; a failed test = write why, move on.
 4. Battery < 30 % -> no take-off. Phone in hand, Manual Control.
-5. If time runs out: drop from the end (9, 8, 7, 6, then 2). Never drop 0, 1, 3, 4, 5.
+5. If time runs out: drop from the end (9, 8, 7, 6, 2, then 4W). Never drop 0, 1, S, 3, 4, 5.
 
 ## NOT this day
 10 CROSSING, full screen F3, level tests, 10 ArUco tries, hover-still twin clip, StrongSORT.
@@ -57,7 +66,7 @@ Roles: either of us can be pilot or user - decided on the day.
 ## Thursday 17.12 - results
 | what | who |
 |---|---|
-| together 1-1.5 h: table of tests 0-9 vs the pass numbers; write `2_MILESTONES/M06_field_day_16.12.md`; choose max 2 fixes for the next flight | both |
+| together 1-1.5 h: table of tests 0-9 vs the pass numbers + the stick -> m/s table (decides the camera strategy, re-run the sim with it); write `2_MILESTONES/M06_field_day_16.12.md`; choose max 2 fixes for the next flight | both |
 | fill owners + dates in `COMMITMENTS_12.12-3.1.md` | both |
 | target for 21.12: ArUco marker found 8/10 (`aruco_target.py`); RRT* simulation is already done (`rrt_star_sim.py`, 12.12) | open |
 | short update for Gabi (1 page + side videos) + ask for the next meeting date | open |
