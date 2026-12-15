@@ -1,5 +1,7 @@
 # Updates log (newest first)
-**LATEST PUSHES:** Dareen 15.12 – Wednesday ready: ceiling question (metres), new test 3M (minimum push), full test order + timeline, finish list; Dareen 13.12 afternoon – simulation v2 + 4 two-view fixes + test S. **Next:** flight day Wed 16.12 11:20-16:00.
+**LATEST PUSHES:** Dareen 15.12 evening – @Nimer: Wednesday page `2_MILESTONES/WEDNESDAY_16.12.html` (open it in a browser: equipment list, timeline, tests); Dareen 15.12 – ceiling question, test 3M, test order. **Next:** flight day Wed 16.12 11:20-16:00.
+
+**Dareen 15.12 evening (Nimer, read this):** open `2_MILESTONES/WEDNESDAY_16.12.html` in a browser. Top = what to bring (please bring the measuring tape, tape, extension cord, turban). We start 11:20. The laptop tells you what to do in every test.
 
 **Dareen 15.12 (for Nimer, simple):**
 - **Wednesday = read the top of `2_MILESTONES/FLIGHT_DAY_16.12_plan.md` (6 lines).** Order: 0, 1, F1, S, 3, F3, 4, F4, 5, F5, 4W, 3M, 6, 7, F7, 9, F9, 8.
