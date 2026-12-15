@@ -208,7 +208,7 @@ def walk(kind, speed, rng, n):
     return p
 
 
-TILT0 = {"A": -90, "A2": -90, "F": -75, "B": -60, "B2": -60, "C": -60, "C2": -60, "D": -60, "E": -60}
+TILT0 = {"A0": -90, "B0": -60, "A": -90, "A2": -90, "F": -75, "B": -60, "B2": -60, "C": -60, "C2": -60, "D": -60, "E": -60}
 
 
 def setpoint(tilt, hd):
@@ -238,7 +238,9 @@ def run(strat, upath, seed, cfg):
     two = strat in ("C", "C2", "D", "E")
     tv = TV.TwoView(tilt)
     tv.off = not two
-    dx, dy, psi = -setpoint(tilt, hd), 0.0, 0.0       # the user starts at (0, 0) = at this view's picture centre
+    sp0 = setpoint(tilt, hd)
+    dx, dy, psi = -sp0, 0.0, 0.0                      # the user starts at (0, 0) = at this view's picture centre
+    close_n = 0
     vx = vy = wz = 0.0
     ex_, ey_, epsi = dx, dy, psi                      # odometry from the COMMANDS
     q, hist = deque(), deque(maxlen=40)
@@ -286,6 +288,7 @@ def run(strat, upath, seed, cfg):
         state = "FOLLOWING" if fresh is not None else ("UNSURE" if age <= LOST_AFTER else "LOST")
         if t >= WARM_S:
             ages.append(age)
+            close_n += math.hypot(rx - sp0, ry) <= 1.0         # FOLLOWING for real: he is within 1 m of where this camera holds him
             if age > LOST_AFTER and loss_start is None:
                 loss_start = t - LOST_AFTER
             if fresh is not None and loss_start is not None:
@@ -325,7 +328,7 @@ def run(strat, upath, seed, cfg):
         # ---- sticks ----
         fwd_s = side_s = 0.0
         yaw_dps = 0.0
-        if not busy:
+        if not busy and not strat.endswith("0"):           # A0 / B0 = baselines: the drone never moves (review 3, ChatGPT)
             if fresh is not None:
                 ex = (last_box[0] + last_box[2]) / 2 - 0.5
                 ey = (last_box[1] + last_box[3]) / 2 - 0.5
@@ -387,14 +390,14 @@ def run(strat, upath, seed, cfg):
     res = {f"f{g}": 100 * sum(x <= g + 1e-9 for x in ages) / m for g in GRACES}
     res.update(lpm=len(losses) / ((n * DT - WARM_S) / 60), longest=max(losses) if losses else 0.0,
                rec5=100 * rec5 / len(losses) if losses else 100.0, head=100 * head_ok / det_n if det_n else 0.0,
-               switches=sw)
+               switches=sw, close=100 * close_n / m)
     return res
 
 
 WALKS = [(k, s) for k in ("toward_under_past", "away_and_back", "out_side_and_back", "free", "corridor_turn", "stop_and_go")
          for s in (0.6, 1.2)]
-STRATS = ["A", "A2", "F", "B", "B2", "C", "C2", "D", "E"]
-NAMES = {"A": "-90", "A2": "-90 +predict", "F": "-75", "B": "-60 turn", "B2": "-60 slide", "C": "two views",
+STRATS = ["A0", "B0", "A", "A2", "F", "B", "B2", "C", "C2", "D", "E"]
+NAMES = {"A0": "-90 HOVER ONLY", "B0": "-60 HOVER ONLY", "A": "-90", "A2": "-90 +predict", "F": "-75", "B": "-60 turn", "B2": "-60 slide", "C": "two views",
          "C2": "two views predictive", "D": "two views + search", "E": "two views + predict"}
 
 
@@ -460,19 +463,24 @@ def main():
         L += [f"## Main case: the drone as flown (max stick {OVH_MAX} = ~{OVH_MAX * SPEED_PER_STICK:.2f} m/s), "
               f"{seeds} seeds x {len(WALKS)} walks", "",
               "| strategy | followed % grace 0 / 0.5 / 1 / 2 s | vs A (grace 1 s), 95 % interval | losses/min | longest loss s | "
-              "losses back <= 5 s % | head in picture % | switches |", "|---|---|---|---|---|---|---|---|"]
+              "losses back <= 5 s % | head in picture % | switches | **kept within 1 m %** |", "|---|---|---|---|---|---|---|---|---|"]
         for s in STRATS:
             fs = " / ".join(f"{mean_of(res, s, f'f{g}'):.0f}" for g in GRACES)
             dm, lo, hi = boot_diff(res, s) if s != "A" else (0, 0, 0)
             L.append(f"| {s} {NAMES[s]} | {fs} | {'-' if s == 'A' else f'{dm:+.1f} [{lo:+.1f}, {hi:+.1f}]'} | "
                      f"{mean_of(res, s, 'lpm'):.1f} | {mean_of(res, s, 'longest'):.1f} | {mean_of(res, s, 'rec5'):.0f} | "
-                     f"{mean_of(res, s, 'head'):.0f} | {mean_of(res, s, 'switches'):.1f} |")
+                     f"{mean_of(res, s, 'head'):.0f} | {mean_of(res, s, 'switches'):.1f} | **{mean_of(res, s, 'close'):.0f}** |")
             print(L[-1], flush=True)
         L += ["", "### Per walk (followed %, grace 1 s)", "", "| walk | speed m/s | " + " | ".join(STRATS) + " |",
               "|---|---|" + "---|" * len(STRATS)]
         for wk, sp in WALKS:
             L.append(f"| {wk} | {sp} | " + " | ".join(f"{mean_of(res, s, 'f1.0', [(wk, sp)]):.0f}" for s in STRATS) + " |")
         main_res = res
+        L += ["", "A0 / B0 = the drone does not move at all (baseline). 'kept within 1 m' = he is within 1 m of the spot where this",
+              "camera holds him = real following (review 3: 'in view %' also rewards a wide view + the user walking back into it).", ""]
+        if "--main-only" in sys.argv:
+            open(os.path.join(OUT, "strategy_sim.md"), "w", encoding="utf-8").write("\n".join(L) + "\n")
+            return
 
         def sweep(title, var, cfgs):
             L.extend(["", f"## {title} ({sws} seeds, followed % grace 1 s)", "", f"| {var} | " + " | ".join(STRATS) + " |",
@@ -501,9 +509,9 @@ def main():
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
         fig, ax = plt.subplots(figsize=(11, 4.5))
-        w = 0.09
+        w = 0.075
         for j, s in enumerate(STRATS):
-            ax.bar([i + (j - 4) * w for i in range(len(WALKS))], [mean_of(main_res, s, "f1.0", [x]) for x in WALKS], w,
+            ax.bar([i + (j - 5) * w for i in range(len(WALKS))], [mean_of(main_res, s, "f1.0", [x]) for x in WALKS], w,
                    label=f"{s} {NAMES[s]}")
         ax.set_xticks(range(len(WALKS)))
         ax.set_xticklabels([f"{wk.replace('_', ' ')}\n{sp}" for wk, sp in WALKS], fontsize=6)

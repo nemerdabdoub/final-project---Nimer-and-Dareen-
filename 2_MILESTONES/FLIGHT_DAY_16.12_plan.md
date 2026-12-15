@@ -1,3 +1,26 @@
+# NIMER - WEDNESDAY IN 6 LINES
+1. We start 11:20. First we measure the ceiling. TEST_SET.bat asks for it (in metres) - the drone then flies 1 m below it.
+2. Then we press the tests in this order: 0, 1, F1, S, 3, F3, 4, F4, 5, F5, 4W, 3M, 6, 7, F7, 9, F9, 8 (2 only if ceiling >= 5 m).
+3. In S you stand far away - the drone moves by itself (we measure its speed).
+4. In all other tests the laptop SAYS what to do (stand / step / walk). Just follow the voice.
+5. Before every take-off: you say "OK". Esc = stop. Phone in hand.
+6. A paper marker lies on the floor all day - don't step on it, don't move it.
+
+# TIMELINE Wed 16.12, 11:20-16:00 (3 batteries; P = normal portrait view, F = full screen; each main test once P, once F)
+| time | battery | what | note |
+|---|---|---|---|
+| 11:20-11:45 | - | set up: MEASURE THE CEILING, 2-3 matte tape strips + 60 cm marks, marker on the floor, side phone recording, all chargers on | type the ceiling in TEST_SET.bat (tests climb to ceiling - 1 m) |
+| 11:45-11:55 | - | **0 CHECK** (ground, cable pull) | all OK, battery >= 30 % |
+| 11:55-12:25 | 1 | **1 P -> F1 -> S side -> S forward** | read H on the screen during S; battery 1 to the charger |
+| 12:25-12:35 | - | read the S table (R) -> decide 4W (smooth at 0.25-0.40?) | Nimer's OK |
+| 12:35-13:05 | 2 | **3 P -> F3 -> 4 P -> F4** | battery 2 to the charger |
+| 13:05-13:35 | 3 | **5 P -> F5 -> 4W** (or 6 if S said no) | all MUST done here |
+| 13:35-14:10 | - | break + R results + charge | if a MUST failed: repeat it first after the break |
+| 14:10-14:40 | 1 | **7 P -> F7 -> 6** | two views: real switch time in the air |
+| 14:40-15:10 | 2 | **3M -> 9 P -> F9** (3M = steps with minimum push 0.10, A/B vs 3; only if S showed 0.10 moves it) | 8 if battery left; 2 only if ceiling >= 5 m |
+| 15:10-15:35 | 3 / spare | repeat whatever failed, or extra marker tries | marker: count found / 10 |
+| 15:35-16:00 | - | R results, BACKUP_EVIDENCE.bat, photos of the setup, 5 lines in the field note | nothing left only on the phone |
+
 # Flight day Wed 16.12 + results Thu 17.12 (Dareen, 13.12 - replaces `old/PLAN_16-17.12_Nimer_Dareen.md`)
 
 **The flight day answers 4 questions. Nothing else.**
@@ -30,9 +53,10 @@ overhead stick we fly with (0.15; measured from the 9.12 videos). At that speed 
 
 - **MUST = 0, 1, S, 3, 4, 5.** Then 4W (only if S allows), 2, 6, 7, 8, 9 with battery left. About 3 batteries.
 - **S SPEED (~2 x 1 min, two take-offs; the side/forward ladder was never flown - the yaw ladder was, 10.12):** the drone takes off by itself (~1.5 m), camera goes straight down, then slides by itself
-  +0.15, -0.15, +0.25, -0.25, +0.40, -0.40 (1.5 s each, comes back to the start), first sideways, then forward. Needs **2 m free
-  on every side**, nobody near, floor with tiles/lines. The laptop prints the m/s table at the end. The side video also shows it.
-  **Stop at once (Esc / phone) if it drifts or moves faster than walking.** This is test C3 of the locked test list.
+  +0.15, -0.15, +0.25, -0.25, +0.40, -0.40 (**3 s each** - review 13.12: the drone needs ~1.7 s to reach its speed; comes back
+  to the start), first sideways, then forward. Needs **3 m free on every side**, nobody near, floor with tiles/lines. The laptop prints the m/s table at the end. The side video also shows it.
+  **Stop at once (Esc / phone) if it drifts or moves faster than walking.** Put 2-3 strips of matte, high-contrast tape on the floor first
+  (plain shiny tiles can confuse the drone's own downward sensor -> drift; review 13.12). This is test C3 of the locked test list.
 - **4W only if S shows:** stick 0.25-0.40 gives a smooth, controlled slide (no jumps), the room is big, and the other person says OK.
 - **Why 2 (height):** a bigger floor patch from higher up (sim: 4 m helps every strategy) - but the user gets smaller and YOLO at 4 m is
   NOT in the simulation (9.12: Nimer high = worse). Tests 1 + 2 measure it. Keep >= 1 m below the ceiling.

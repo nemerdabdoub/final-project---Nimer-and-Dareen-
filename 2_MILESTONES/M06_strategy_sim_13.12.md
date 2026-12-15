@@ -1,3 +1,12 @@
+# UPDATE 13.12 afternoon - review round 3 (Gemini + ChatGPT on the v2 results)
+- **'In view %' flatters a wide camera.** New baselines A0/B0 = the drone NEVER moves, and a real following metric = **user kept
+  within 1 m** of the spot the camera holds him: hover-only 23 %, all strategies 20-29 % (as flown, 0.09 m/s). B's +20 'in view'
+  was coverage, not following. **At the flown speed, following adds almost nothing - speed first is confirmed.**
+- VIS_MIN 0.2 = CALIBRATED on both step tests (in-sample), not an independent check. Clean check later from the 9.12 videos.
+- Speed test S: pulses 1.5 s were too short for the lag -> now 3 s each (session.py), 3 m free on every side.
+- Guiding idea (both): the drone AHEAD of the user, camera -60 looking back, turning fast, short forward bursts, waits instead of
+  backing. Start the guidance part now in parallel (user position -> RRT* path -> voice), first with a still camera.
+
 # UPDATE 13.12 midday - SIMULATION v2 (after 2 external AI code reviews) - REPLACES the v1 conclusions below
 
 **v1 was wrong in its main conclusion.** Two AI reviewers (ChatGPT, Gemini) read the code; we checked every claim and rebuilt the

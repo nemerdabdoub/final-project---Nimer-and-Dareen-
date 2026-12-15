@@ -27,6 +27,7 @@ import m06_follow as F
 from user_score import user_scores, body_crop, colour_feat, colour_similarity, Gallery
 import numpy as np
 from command_delay_test import small_grey, shift_px
+from ovh_control import ovh_push                  # 15.12: overhead push with optional minimum (dead-zone compensation)
 
 OUT = Path(__file__).resolve().parent.parent / "3_EVIDENCE" / "m06_tracking"
 VIDEO_FPS = 25
@@ -49,6 +50,7 @@ LOCK_UNDER_S = 10.0     # 9.12: from above, lock on the person under the drone d
                         # (max wait ~1.5 % battery: measured 8.5 %/min on 8.12; after 10 s the normal turban pick takes over)
 TURBAN_STEER_S = 10.0   # 9.12 FIX 2: steer on the turban patch at most 10 s after YOLO last had the user
 OVH_K, OVH_DEAD, OVH_MAX = 0.5, 0.08, 0.15   # OVERHEAD follow (8.12): gain, dead band (share of picture), max stick (slow)
+OVH_MIN = 0.0                                # 15.12: minimum push outside the dead band (0 = old rule; test 3M = 0.10)
 ABOVE_TILT = -30        # camera tilt for the from-above steps (deg; tilt_to has no read-back, measured 11.4 px/deg)
 CUES = {
     # GABI'S LADDER (meeting 7.12): stability first, then single steps, slowly, indoors without wind; filmed from the side too
@@ -250,6 +252,7 @@ def main():
     ap.add_argument("--turban-send", action="store_true", help="10.12 FIX: really SEND the from-above turban steering to the drone (before, the send line passed side/forward only when FOLLOWING, so turban steering never moved the drone) + keep the come-back prompt while it steers. OFF by default.")
     ap.add_argument("--reset-lock", action="store_true", help="OLD behaviour (before 9.12 fix 1): forget the user at every test start; for A/B only")
     ap.add_argument("--ovh-k", type=float, default=None, help="9.12: overhead follow gain (default 0.5)")
+    ap.add_argument("--ovh-min", type=float, default=None, help="15.12: overhead MINIMUM push outside the dead band (Neo ignores sticks < ~0.10); test 3M = 0.10, default 0 = old rule")
     ap.add_argument("--ovh-max", type=float, default=None, help="9.12: overhead follow max stick (default 0.15; Nimer 9.12: user left the picture at the edge with the sticks at 0.15)")
     ap.add_argument("--overhead", action="store_true", help="from-above steps with the camera straight down: follow by flying "
                     "forward/back + sideways to keep the user in the middle (no turning) (8.12)")
@@ -267,7 +270,8 @@ def main():
     ap.add_argument("--give-up", type=float, default=0.0, help="10.12: with --search-lost and --auto: after ONE search turn without finding her, hover-wait N s, then end the test -> auto landing (0 = off, as before)")
     ap.add_argument("--fast", type=float, default=1.0, help="simulator test only: multiply step times (0.2 = 5x shorter)")
     a = ap.parse_args()
-    global OVH_K, OVH_MAX
+    global OVH_K, OVH_MAX, OVH_MIN
+    if a.ovh_min is not None: OVH_MIN = a.ovh_min
     if a.ovh_k is not None: OVH_K = a.ovh_k
     if a.ovh_max is not None: OVH_MAX = a.ovh_max
     OVH_ROOM = a.hover_only or a.overhead                     # 8.12: drone goes over the user (camera down)
@@ -416,7 +420,7 @@ def main():
                       enumerate([0.2, 0.2, 0.3, 0.3, 0.4, 0.4])]
         if mode == "STICK":                            # 10.12 STICK LADDER: where does the drone START to move? (dead zone)
             ax = a.ladder_axis                         # each value +, then - (comes back to the start heading/place)
-            dur = 2.5 if ax == "yaw" else 1.5
+            dur = 2.5 if ax == "yaw" else 3.0             # 13.12 review 3: fwd/side need ~3 s (lag ~0.4 s x 3 + 0.55 s delay, then >= 1.2 s steady)
             vals = [float(v) for v in a.ladder_values.split(",")]
             first = 2.0
             if ax != "yaw":                            # forward/side: camera STRAIGHT DOWN over a textured floor -> the floor
@@ -744,10 +748,10 @@ def main():
                         if tgt is not None:
                             ex = (tgt[0] + tgt[2]) / 2 / W - 0.5      # + = user right of centre -> fly right
                             ey = (tgt[1] + tgt[3]) / 2 / H - 0.5      # + = user low in the picture = behind -> fly back
-                            if abs(ex) > OVH_DEAD:
-                                side = float(np.clip(OVH_K * (ex - np.sign(ex) * OVH_DEAD), -OVH_MAX, OVH_MAX))
+                            if abs(ex) > OVH_DEAD:            # 15.12: same rule via ovh_push (+ optional minimum push)
+                                side = ovh_push(ex, OVH_K, OVH_DEAD, OVH_MAX, OVH_MIN)
                             if abs(ey) > OVH_DEAD:
-                                fwd = float(np.clip(-OVH_K * (ey - np.sign(ey) * OVH_DEAD), -OVH_MAX, OVH_MAX))
+                                fwd = -ovh_push(ey, OVH_K, OVH_DEAD, OVH_MAX, OVH_MIN)
                     if mode == "ORBIT" and state == "FOLLOWING":
                         side = ORBIT_SIDE                  # steady slide; yaw keeps her centred, fwd keeps the distance = circle
                     # 9.12 (Dareen): people around are fine - hold only when ANYONE (user or not) fills a big part of the
