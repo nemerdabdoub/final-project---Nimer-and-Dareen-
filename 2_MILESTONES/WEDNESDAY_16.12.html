@@ -1,0 +1,56 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Wed 16.12 flight day</title><style>
+body{font-family:Segoe UI,Arial;margin:14px;font-size:15px;color:#222}h1{font-size:20px;margin:4px 0}h2{font-size:16px;margin:14px 0 4px}
+table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccc;padding:5px 7px;vertical-align:top}th{background:#eee;text-align:left}
+.must{background:#e8f5e9}.fix{background:#fff8e1}.opt{background:#f3f3f3}.b{font-weight:600}.t{white-space:nowrap;font-weight:600}
+.box{border:2px solid #c62828;padding:6px 9px;margin:8px 0;border-radius:6px}</style></head><body>
+<h1>Wednesday 16.12 &middot; 11:20&ndash;16:00 &middot; 3 batteries</h1>
+<div class="box"><b>First:</b> measure the ceiling &rarr; type it in TEST_SET.bat in <b>metres</b> (tests climb to ceiling &minus; 1 m). Nimer's OK before every take-off. Esc = stop.</div>
+<h2>Say this to Nimer before each test (one line)</h2>
+<table><tr><th>test</th><th>you say</th></tr>
+<tr><td class="b">1 / F1</td><td>"Stand still under it. One minute."</td></tr>
+<tr><td class="b">S</td><td>"Stand far away. It moves by itself."</td></tr>
+<tr><td class="b">3 / F3 / 3M / 8</td><td>"Do the steps the voice says."</td></tr>
+<tr><td class="b">4 / F4 / 4W / 7 / F7</td><td>"Walk slow, then normal, when the voice says."</td></tr>
+<tr><td class="b">5 / F5</td><td>"Walk out of the picture, come back."</td></tr>
+<tr><td class="b">6</td><td>"Stand one metre in front of it. Small steps."</td></tr>
+<tr><td class="b">9 / F9</td><td>"Walk however you want. One minute."</td></tr>
+<tr><td class="b">every time</td><td>"OK to take off?" &mdash; wait for his OK.</td></tr></table>
+<h2>Timeline (P = portrait, F = full screen)</h2>
+<table><tr><th>time</th><th>battery</th><th>tests</th><th>note</th></tr>
+<tr><td class="t">11:20</td><td>-</td><td>set up: ceiling, 2-3 tape strips, 60 cm marks, marker on floor, side phone recording, chargers on</td><td></td></tr>
+<tr><td class="t">11:45</td><td>-</td><td class="b">0 CHECK</td><td>ground, cable pull</td></tr>
+<tr class="must"><td class="t">11:55</td><td>1</td><td class="b">1 P &rarr; F1 &rarr; S side &rarr; S forward</td><td>read H during S</td></tr>
+<tr><td class="t">12:25</td><td>-</td><td>read the S table &rarr; 4W yes/no</td><td>smooth at 0.25&ndash;0.40?</td></tr>
+<tr class="must"><td class="t">12:35</td><td>2</td><td class="b">3 P &rarr; F3 &rarr; 4 P &rarr; F4</td><td></td></tr>
+<tr class="must"><td class="t">13:05</td><td>3</td><td class="b">5 P &rarr; F5 &rarr; 4W (or 6)</td><td><b>all MUST done</b></td></tr>
+<tr><td class="t">13:35</td><td>-</td><td>break, results (R), charge</td><td>failed MUST &rarr; repeat first</td></tr>
+<tr class="fix"><td class="t">14:10</td><td>1</td><td class="b">7 P &rarr; F7 &rarr; 6</td><td>real camera-switch time</td></tr>
+<tr class="fix"><td class="t">14:40</td><td>2</td><td class="b">3M &rarr; 9 P &rarr; F9</td><td>3M only if S showed 0.10 moves it; 8 if battery left</td></tr>
+<tr class="opt"><td class="t">15:10</td><td>3</td><td>repeat failures / marker tries</td><td>marker: found /10</td></tr>
+<tr><td class="t">15:35</td><td>-</td><td>R results, BACKUP_EVIDENCE.bat, setup photos, field note</td><td></td></tr></table>
+<h2>The tests &mdash; what each one fixes or proves</h2>
+<table><tr><th>test</th><th>you do</th><th>it answers</th></tr>
+<tr class="must"><td class="b">1 STAND</td><td>stand still under it</td><td>Gabi: holds still 60 s</td></tr>
+<tr class="fix"><td class="b">S SPEED</td><td>stand far away</td><td><b>FIX:</b> how fast can it slide? decides camera + speed for 14.1</td></tr>
+<tr class="must"><td class="b">3 STEPS</td><td>3 away, 3 right, 3 left</td><td>Gabi: single steps</td></tr>
+<tr class="must"><td class="b">4 WALK</td><td>slow, then normal</td><td>walking with today's slow slide (baseline)</td></tr>
+<tr class="fix"><td class="b">4W WALK FAST</td><td>same walk</td><td><b>FIX:</b> double speed slide &mdash; does it keep up?</td></tr>
+<tr class="must"><td class="b">5 OUT AND BACK</td><td>leave left, return, right</td><td>finds you again by itself</td></tr>
+<tr class="fix"><td class="b">6 LOOK STEEP</td><td>1 m in front, small steps</td><td><b>SMARTER:</b> camera &minus;60 sees the whole body</td></tr>
+<tr class="fix"><td class="b">7 TWO VIEWS</td><td>the walk</td><td><b>SMARTER:</b> switches &minus;60/&minus;90 by itself; real switch time</td></tr>
+<tr class="fix"><td class="b">3M STEPS + MIN PUSH</td><td>as 3</td><td><b>FIX:</b> minimum push 0.10 &mdash; does it re-centre you now? (A/B vs 3)</td></tr>
+<tr class="fix"><td class="b">8 TURBAN FIRST</td><td>as 3</td><td><b>FIX:</b> turban backup when YOLO misses from above</td></tr>
+<tr class="opt"><td class="b">9 FREE WALK</td><td>walk freely</td><td>the full tracker</td></tr>
+<tr class="opt"><td class="b">2 STAND HIGH</td><td>stand still</td><td>only if ceiling &ge; 5 m</td></tr></table>
+<p style="font-size:13px">green = must &middot; yellow = fix / smarter solution &middot; grey = if time</p>
+<h2>Marker + "you &rarr; marker in metres" (free test, no new code)</h2>
+<table><tr><th>when</th><th>do this</th></tr>
+<tr><td class="t">at home</td><td>Print the marker. Measure the black square with a ruler (cm) &rarr; tell Claude (MARKER_CM, now 18).</td></tr>
+<tr><td class="t">set-up</td><td>Tape an X where you will stand (the start spot). Put the marker flat <b>1.0 m to the side</b> of the X (measured with a tape), taped down at the corners, nothing on it.</td></tr>
+<tr><td class="t">set-up</td><td>Two more tape marks: <b>0.5 m</b> and <b>1.5 m</b> from the marker (same line). Photo of the floor with the tape measure in it.</td></tr>
+<tr><td class="t">test 1</td><td>Stand on the X (1.0 m). Turn the drone so the marker is on the <b>long side</b> of the picture (more room). Check on the screen that you AND the marker are both in the picture.</td></tr>
+<tr><td class="t">test 1 end</td><td>Last 15 s: stand 5 s on the 0.5 m mark, 5 s on the 1.5 m mark, 5 s back on the X. Say the number aloud each time (the video hears it).</td></tr>
+<tr><td class="t">every test</td><td>Marker stays in the same place all day. Don't step on it. If it moves, re-measure and photo.</td></tr>
+<tr><td class="t">after</td><td>Claude measures you &rarr; marker from the video and compares with 0.5 / 1.0 / 1.5 m (the truth). Also: marker found? &rarr; count toward the 8/10.</td></tr></table>
+<p style="font-size:13px">At 2 m height the picture covers about 3.1 m &times; 1.8 m of floor: 1.5 m fits only along the long side.</p>
+</body></html>
