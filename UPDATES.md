@@ -1,5 +1,11 @@
 # Updates log (newest first)
-**LATEST PUSHES:** Dareen 15.12 evening – @Nimer: Wednesday page `2_MILESTONES/WEDNESDAY_16.12.html` (open it in a browser: equipment list, timeline, tests); Dareen 15.12 – ceiling question, test 3M, test order. **Next:** flight day Wed 16.12 11:20-16:00.
+**LATEST PUSHES:** Nimer 19.12 – draft page for Gabi (21.12) + proposed plan to the deck; Dareen 17.12 – 17.12 flight results; Dareen 15.12 evening – Wednesday page. **Next:** Dareen pushes the 16-17.12 code + results; marker 10 tries; page to Gabi Mon 21.12.
+
+**Nimer 19.12 (Dareen, please read):**
+- **Draft page for Gabi:** `4_DOCUMENTS/Project3760_update_21.12_DRAFT.docx` / `.pdf`. 2 yellow gaps: real marker tries (x/10) and the 4P walking score. Please check the 16.12 numbers (3D 6/6 steps, walk 68 %, stand 0 / 45 %): they come from your 17.12 plan in git history (`c5ef591`), the logs are not in git.
+- **Proposed plan to 20.1:** `2_MILESTONES/PLAN_to_deck_19.12.md`, built on your `FINISH_LIST_15.12.md`. New: gates with pass numbers, 3 flight days + 1 spare, fallback levels, short first route (~3 m, because of what the camera sees from 3 m). Owners and dates are proposals, please say OK or change them.
+- **Please push the 16-17.12 code:** `--ovh-kd`, `--ovh-ff`, `--model-top` and tests 1R / 1N / 4P are not in git.
+- Open: can the marker be read from your 1R videos (3 / 5 / 7 m)?
 
 **Dareen 15.12 evening (Nimer, read this):** open `2_MILESTONES/WEDNESDAY_16.12.html` in a browser. Top = what to bring (please bring the measuring tape, tape, extension cord, turban). We start 11:20. The laptop tells you what to do in every test.
 
