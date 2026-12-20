@@ -18,13 +18,13 @@ Dareen's 6 items and her safe demo (the drone hovers, the voice guides) stay. Ow
 | part | status | number |
 |---|---|---|
 | Stand, from above | close, not repeated | 91 % on 17.12 (pass 95 %), one flight; 0 % and 45 % on 16.12 with the old YOLO |
-| Single steps | good, not repeated | test 3D: 6/6 settled (16.12); before: 6/98 (9-10.12) |
-| Walking | behind | 68 % (16.12); 4P flown twice on 17.12, no score yet |
+| Single steps | close, not repeated | test 3D: 5/6 settled, median 5.9 s (goal 3 s), no overshoot (16.12); before: 6/98 (9-10.12) |
+| Walking | behind | 68 % (16.12); with prediction 66 % and 62 % (17.12) = no gain |
 | RRT* + replanning | done in simulation | 0/30 too-close runs, 0.36 s per new plan (hall) |
 | Marker | simulated pictures only | 6/6 steep, 1/3 at 30 degrees; real: open |
 | Guide (voice) | not started | - |
 
-16.12 numbers come from Dareen's 17.12 plan (git commit `c5ef591`); the logs are not in git.
+16-17.12 numbers: `4_DOCUMENTS/MINI_PRESENTATION_21.12.pptx` (Dareen, 20.12); the 16.12 logs are not in git.
 
 ## Week by week
 | when | what | proposed owner | done when |
