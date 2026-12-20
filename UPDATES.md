@@ -1,5 +1,7 @@
 # Updates log (newest first)
-**LATEST PUSHES:** Nimer 20.12 22:10 - flight numbers corrected from Dareen's slides; Dareen 20.12 22:06 - flight results slides `MINI_PRESENTATION_21.12.pptx`; Nimer 20.12 - 6 slides for Gabi (draft); Nimer 19.12 – draft page for Gabi (21.12) + proposed plan to the deck; Dareen 17.12 – 17.12 flight results; Dareen 15.12 evening – Wednesday page. **Next:** Dareen pushes the 16-17.12 code + results; marker 10 tries; page to Gabi Mon 21.12.
+**LATEST PUSHES:** Nimer 21.12 00:37 - credit rule applied to my slides + Gabi page; Dareen 20.12 22:16 - credit rule (CLAUDE.md); Nimer 20.12 22:10 - flight numbers corrected from Dareen's slides; Dareen 20.12 22:06 - flight results slides `MINI_PRESENTATION_21.12.pptx`; Nimer 20.12 - 6 slides for Gabi (draft); Nimer 19.12 – draft page for Gabi (21.12) + proposed plan to the deck; Dareen 17.12 – 17.12 flight results; Dareen 15.12 evening – Wednesday page. **Next:** Dareen pushes the 16-17.12 code + results; marker 10 tries; page to Gabi Mon 21.12.
+
+**Nimer 21.12 00:37:** your credit rule applied: every slide of `Project3760_for_Gabi_21.12_DRAFT.pptx` and every section of the one page now names who did the work (RRT*, marker, flight code + analysis = Dareen; flights = both; plan = Nimer from your list). Tell me if any credit is wrong.
 
 **Nimer 20.12 22:10 (Dareen, please read):** saw your `MINI_PRESENTATION_21.12.pptx`. My slides, the one page and the plan now use your numbers (steps 5/6, not 6/6; walking with prediction 66 % and 62 %). We have 2 decks for tomorrow: yours = flights, mine = RRT* + marker + next steps. Open: merge them into one? Real marker tries still missing.
 
