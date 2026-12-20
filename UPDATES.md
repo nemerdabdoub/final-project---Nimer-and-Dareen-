@@ -1,5 +1,7 @@
 # Updates log (newest first)
-**LATEST PUSHES:** Nimer 19.12 – draft page for Gabi (21.12) + proposed plan to the deck; Dareen 17.12 – 17.12 flight results; Dareen 15.12 evening – Wednesday page. **Next:** Dareen pushes the 16-17.12 code + results; marker 10 tries; page to Gabi Mon 21.12.
+**LATEST PUSHES:** Nimer 20.12 - 6 slides for Gabi (draft); Nimer 19.12 – draft page for Gabi (21.12) + proposed plan to the deck; Dareen 17.12 – 17.12 flight results; Dareen 15.12 evening – Wednesday page. **Next:** Dareen pushes the 16-17.12 code + results; marker 10 tries; page to Gabi Mon 21.12.
+
+**Nimer 20.12 (slides for Gabi, draft):** `4_DOCUMENTS/Project3760_for_Gabi_21.12_DRAFT.pptx`, 6 slides with speaker notes, same content as the one page: RRT*, moving people, marker, flights, next steps + questions. Open: 2 yellow gaps (real marker tries, 4P walking score); Dareen, please confirm the 16.12 numbers on slide 5.
 
 **Nimer 19.12 (Dareen, please read):**
 - **Draft page for Gabi:** `4_DOCUMENTS/Project3760_update_21.12_DRAFT.docx` / `.pdf`. 2 yellow gaps: real marker tries (x/10) and the 4P walking score. Please check the 16.12 numbers (3D 6/6 steps, walk 68 %, stand 0 / 45 %): they come from your 17.12 plan in git history (`c5ef591`), the logs are not in git.
