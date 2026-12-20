@@ -92,6 +92,9 @@ extra row on `labels_nomarker` (154124 only), Table A on all `labels`. Details a
   step must show engineering the earlier teams did not: measured (not observed) results with baseline, data size and
   uncertainty; hold-out data; delay budget; safety states; requirement trace; decisions with trade-offs; AI use per
   block that both of us can explain. Follow Dareen's stand-out notes (kept on her laptop only) and name the stand-out angle in the Advisor's view.
+- **Credit rule (Dareen, 20.12):** any presentation, slide, report or document that uses or refers to work done by
+  Dareen (her code, simulations, results, figures, analyses) must credit her by name on the slide or page where it is
+  used (e.g. "work: Dareen Jubran"). The same applies to Nimer's work. Check this before every push of a presentation.
 - Explain steps simply, one at a time; say what the user should see at the end of each step.
 - Python 3.14 is installed with ultralytics; the first import of torch can take 20–40 s — don't treat it as a hang.
 - **Commit and push automatically**: after each finished change to files in git (code, notes, CLAUDE.md), do
