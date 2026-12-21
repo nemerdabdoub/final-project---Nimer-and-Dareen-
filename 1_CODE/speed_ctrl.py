@@ -125,8 +125,10 @@ class SpeedCtrl:
         self.hist = [x for x in self.hist if x[0] > t - self.delay - 1.0] + []
         return self.v_est
 
-    def _axis(self, i, d, v_now, dt, table):
-        """distance d (m, signed, as seen in the picture = DELAY_S old) -> (stick, asked m/s)"""
+    def _axis(self, i, d, v_now, dt, table, dead=None):
+        """distance d (m, signed, as seen in the picture = DELAY_S old) -> (stick, asked m/s).
+        dead = this axis' share of the ROUND dead zone (21.12 fix, see step()); None = the old square one."""
+        dead = self.dead if dead is None else dead
         # user's own ground speed = how fast the offset changes + how fast the drone moves (smoothed, small = 0)
         if self.d_prev[i] is not None and dt > 0:
             raw = (d - self.d_prev[i]) / dt + v_now
@@ -134,13 +136,13 @@ class SpeedCtrl:
         self.d_prev[i] = d
         vu = self.v_user[i] if (self.match_walk and abs(self.v_user[i]) >= self.v_user_min) else 0.0
         d = d + (vu - v_now) * self.delay                        # where the user is NOW (the picture is 0.55 s old)
-        if abs(d) <= self.dead:
+        if abs(d) <= dead:
             want = vu                                            # on top of him: just move with him
         else:
-            want = vu + math.copysign(self.gain * (abs(d) - self.dead), d)
-        if self.brake and abs(d) > self.dead:
+            want = vu + math.copysign(self.gain * (abs(d) - dead), d)
+        if self.brake and abs(d) > dead:
             closing = (v_now - vu) * math.copysign(1.0, d)       # how fast the gap shrinks
-            if closing > 0 and closing * (self.delay + self.lag) >= abs(d) - self.dead:
+            if closing > 0 and closing * (self.delay + self.lag) >= abs(d) - dead:
                 want = vu                                        # brake early: the gap closes by itself
         want = max(-self.v_max, min(self.v_max, want))
         if abs(want) < 0.05:
@@ -164,8 +166,13 @@ class SpeedCtrl:
             self.hist.append((t, 0.0, 0.0))
             return 0.0, 0.0, {"why": "not seen - hover"}
         dx, dy = self.metres(cx, cy, width_px)
-        side, vs = self._axis(0, dx, v[0], dt, SIDE_MAP)
-        fwd, vf = self._axis(1, -dy, v[1], dt, FWD_MAP)          # user low in the picture = behind -> fly back
+        # 21.12 fix (found in the simulator video): a SQUARE dead zone (0.15 m per axis, + the 0.05 m/s cut = ~0.2 m)
+        # left the drone parked up to ~0.28 m off the user on the diagonal. ROUND dead zone: nothing only when the
+        # total distance r <= dead; outside it each axis gets its share, so the drone flies straight at the user.
+        r = math.hypot(dx, dy)
+        sx, sy = (self.dead * abs(dx) / r, self.dead * abs(dy) / r) if r > 1e-6 else (self.dead, self.dead)
+        side, vs = self._axis(0, dx, v[0], dt, SIDE_MAP, sx)
+        fwd, vf = self._axis(1, -dy, v[1], dt, FWD_MAP, sy)          # user low in the picture = behind -> fly back
         self.hist.append((t, speed_of(side, SIDE_MAP), speed_of(fwd, FWD_MAP)))
         return side, fwd, {"dx_m": round(dx, 2), "dy_m": round(dy, 2), "want": (round(vs, 2), round(vf, 2)),
                            "v_est": (round(v[0], 2), round(v[1], 2)), "h_m": round(self.h, 2), "h_src": self.h_src}
