@@ -21,8 +21,10 @@ OLD = {   # the old rule with the settings in the 17.12 session files (k = gain,
 }
 NEW = {"NEW steps (v_max 0.5)": dict(v_max=0.5),
        "NEW steps + H from the screen": dict(v_max=0.5, use_H=True),
+       "NEW steps + H + speed from the screen": dict(v_max=0.5, use_H=True, use_S=True),
        "NEW walk (v_max 0.6, matches the walker)": dict(v_max=0.6, match_walk=True),
        "NEW walk 0.6 + H from the screen": dict(v_max=0.6, match_walk=True, use_H=True),
+       "NEW walk 0.6 + H + speed from the screen": dict(v_max=0.6, match_walk=True, use_H=True, use_S=True),
        "NEW walk (v_max 1.2, matches the walker)": dict(v_max=1.2, match_walk=True)}
 # The 17.12 flights also used --ovh-kd 0.5 and --ovh-ff 1.0 (damping, feed-forward). That code is not in git yet,
 # so those two are NOT in this simulation: the OLD rows are the rule as it is in git (ovh_control.ovh_push).
@@ -51,7 +53,8 @@ def run(ctrl_name, kind, seed):
     lag = rnd.uniform(0.4, 0.9); scale = rnd.uniform(0.7, 1.3); h = rnd.uniform(1.0, 2.5); delay = 0.55
     head_true = 1.65 + rnd.uniform(-0.1, 0.1)          # the user is not exactly 1.65 m to the turban
     dur = 76.0 if kind.startswith("step") else 16.0
-    cfg = dict(NEW.get(ctrl_name, {})); use_H = cfg.pop("use_H", False)
+    cfg = dict(NEW.get(ctrl_name, {})); use_H = cfg.pop("use_H", False); use_S = cfg.pop("use_S", False)
+    next_S, vhist = 0.0, []
     new = SpeedCtrl(**cfg) if ctrl_name in NEW else None
     next_H = 0.0
     p = OLD.get(ctrl_name)
@@ -68,6 +71,12 @@ def run(ctrl_name, kind, seed):
         cy = 0.5 - (ey_m + rnd.gauss(0, 0.03)) * F_PX_1080 / h / W   # forward of the drone = top of the picture
         if use_H and t >= next_H:                       # H on the screen, read every ~2 s, one decimal
             new.set_drone_height(round(h + head_true + rnd.gauss(0, 0.05), 1), t); next_H = t + 2.0
+        vhist.append((t, math.hypot(vx, vy)))
+        if use_S and t >= next_S:                       # horizontal speed on the screen: ~3 reads/s, 0.2 s old, one decimal
+            old_v = [v for tt, v in vhist if tt <= t - 0.2]
+            if old_v:
+                new.set_drone_speed(round(old_v[-1], 1), t)
+            next_S = t + 0.33
         if not seen:
             side = fwd = 0.0
             if new is not None:
@@ -119,7 +128,7 @@ def main():
     L = ["# Old overhead rule vs new speed controller (simulation, 21.12, Nimer)", "",
          "Model from measured numbers: stick -> speed (Dareen 16.12, test S), delay 0.55 s (11.12). Per run the true lag",
          "is drawn from 0.4-0.9 s, the speed curve from 70-130 % of the table and the height above the head from 1.0-2.5 m (flown: drone ~2.1-4 m); the",
-         "controller does not know them (rows '+ H' get the on-screen height every 2 s, one decimal, and assume a 1.65 m head while the true head is 1.55-1.75 m). 20 runs per row. **Simulation = estimated, not flown.** The 17.12 damping and",
+         "controller does not know them (rows '+ H' get the on-screen height every 2 s, one decimal, and assume a 1.65 m head while the true head is 1.55-1.75 m; rows '+ speed' also get the on-screen horizontal speed ~3 times/s, 0.2 s old, one decimal - ESTIMATED read rate and screen delay). 20 runs per row. **Simulation = estimated, not flown.** The 17.12 damping and",
          "feed-forward options (--ovh-kd, --ovh-ff) are not in git, so the OLD rows are the rule without them.", "",
          "## Gabi's single steps (0.4 m: 3 away, 3 right, 3 left; 9 steps x 20 runs = 180 steps)", "",
          "| controller | settled (< 0.25 m, held 1 s) | median settle s | steps with overshoot > 15 % | worst overshoot | user out of picture |",

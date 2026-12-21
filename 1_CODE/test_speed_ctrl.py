@@ -1,3 +1,4 @@
+import math
 """Checks for speed_ctrl.py and land_fallback.py (no drone needed).   python test_speed_ctrl.py"""
 from speed_ctrl import SpeedCtrl, speed_of, stick_for, SIDE_MAP, FWD_MAP
 from land_fallback import stick_land
@@ -72,6 +73,19 @@ check("next good H is smoothed (half way)", abs(c.h - 1.65) < 1e-9)
 a, b = SpeedCtrl(height_m=1.0), SpeedCtrl(height_m=2.0)
 check("same picture offset, higher drone -> more metres", b.metres(0.7, 0.5)[0] > a.metres(0.7, 0.5)[0] * 1.99)
 check("height is logged", "h_m" in SpeedCtrl().step(0.0, 0.7, 0.5)[2])
+# 21.12: on-screen telemetry text + measured speed into the controller
+from screen_telemetry import parse_line
+check("line 'H 0.5m 0.0m/s' -> (0.5, 0.0)", parse_line("0.5m 0.0m/s") == (0.5, 0.0))
+check("OCR O for 0: '3.2m O.9m/s' -> (3.2, 0.9)", parse_line("3.2m O.9m/s") == (3.2, 0.9))
+check("speed only '1.1 m/s' -> no distance", parse_line("1.1 m/s") == (None, 1.1))
+check("unreadable text -> (None, None)", parse_line("--") == (None, None))
+c = SpeedCtrl(); c.v_est = [0.6, 0.8]
+check("screen speed 0.5 vs model 1.0 -> model pulled toward 0.5, direction kept",
+      c.set_drone_speed(0.5) and abs(math.hypot(*c.v_est) - 0.65) < 1e-6 and abs(c.v_est[0] / c.v_est[1] - 0.75) < 1e-9)
+check("no speed reading -> ignored", SpeedCtrl().set_drone_speed(None) is False)
+c = SpeedCtrl(); c.hist = [(0.0, 0.62, 0.0)]
+c.set_drone_speed(0.4)
+check("model still but screen says 0.4 m/s -> direction of the last command", abs(c.v_est[0] - 0.4) < 1e-9 and c.v_est[1] == 0)
 class FakeDrone:
     def __init__(self, land_after=None):
         self.sent, self.n, self.land_after, self.stopped = [], 0, land_after, 0

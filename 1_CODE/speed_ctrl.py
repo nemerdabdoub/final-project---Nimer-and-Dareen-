@@ -91,6 +91,25 @@ class SpeedCtrl:
         self.h_src, self.h_time = "H screen", t
         return True
 
+    def set_drone_speed(self, hs, t=None):
+        """21.12: feed the HORIZONTAL speed DJI Fly prints (m/s, full screen, screen_telemetry.py) here whenever it is
+        read. The screen gives the size of the speed, not its direction, so the direction stays the model's (our own
+        commands); only the size is corrected. This fixes a wrong guess of the speed-up lag or of the speed table.
+        Returns True if the reading was used."""
+        if hs is None or not (0.0 <= hs <= 16.0):
+            return False
+        m = math.hypot(*self.v_est)
+        if m >= 0.05:
+            k = (m + 0.7 * (hs - m)) / m                      # move 70 % toward the reading (it is 0.1 m/s steps)
+            self.v_est = [v * k for v in self.v_est]
+        elif hs >= 0.2 and self.hist:                        # model says 'still' but it moves: take the last command's direction
+            tx, ty = self.hist[-1][1], self.hist[-1][2]
+            n = math.hypot(tx, ty)
+            if n > 0:
+                self.v_est = [hs * tx / n, hs * ty / n]
+        self.hs_time = t
+        return True
+
     def metres(self, cx, cy, width_px=1080):
         """user offset from the point under the camera, metres on the head plane (+x right, +y behind = low in picture)."""
         f = F_PX_1080 * width_px / 1080.0

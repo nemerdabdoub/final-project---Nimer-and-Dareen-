@@ -40,6 +40,14 @@ above the head (1.0-2.5 m, = drone at ~2.7-4.2 m as flown) are drawn at random a
 or lower than guessed (125/180 settled); with the on-screen H every step settled. `SpeedCtrl.set_drone_height(H)` takes the
 DJI Fly H (above the take-off point), subtracts the head height (1.65 m, set per user) and ignores impossible readings.
 
+**On-screen speed (21.12, `1_CODE/screen_telemetry.py`):** reads H + vertical speed (Dareen's H line) and D + horizontal
+speed (the line above: position ESTIMATED, check first with `python screen_telemetry.py <full-screen recording>`, which
+also saves a picture with both boxes drawn). `SpeedCtrl.set_drone_speed(hs)` exists, but in the simulation it adds
+nothing (steps settle 2.5 -> 2.3 s, overshoot 1 -> 2/180; slow walk within 0.5 m 78 -> 76 %): H already fixes most of the
+model error, and the screen shows only the size of the speed, in 0.1 m/s steps. **Decision: do not steer with it; LOG it**
+every flight, to check the drone model and the stick -> speed table at the real flight height.
+Support for the stick landing: the 11.12 refusal pop-up says "Area under aircraft unsuitable for landing. **Control aircraft
+to land** in safe area" (`settings_fullscreen.txt`) - DJI itself expects the pilot to land with the sticks.
 **Live check by eye:** `python speed_ctrl_live.py` - you move the user with the mouse, OLD rule (left) and NEW (right) follow.
 **Physics limit:** stopping takes about speed x (0.55 s delay + ~0.6 s lag). At 1 m/s that is ~1 m past the user, whatever
 the controller. So: steps mode for Gabi's ladder; walk mode with v_max 0.6 in low rooms (user walks slowly); v_max 1.2
