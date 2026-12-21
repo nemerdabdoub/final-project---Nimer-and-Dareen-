@@ -61,6 +61,17 @@ for i in range(40):
 check("walk mode: walker speed seen (> 0.2 m/s)", c2.v_user[0] > 0.2)
 
 
+# 21.12: H from the screen -> camera height above the head
+c = SpeedCtrl(height_m=1.5)
+check("H 3.2 m -> 1.55 m above a 1.65 m head", c.set_drone_height(3.2, 0.0) and abs(c.h - 1.55) < 1e-9 and c.h_src == "H screen")
+check("no H reading -> ignored", c.set_drone_height(None) is False and abs(c.h - 1.55) < 1e-9)
+check("H below head height -> ignored", c.set_drone_height(1.7) is False and abs(c.h - 1.55) < 1e-9)
+check("OCR nonsense 25 m -> ignored", c.set_drone_height(25.0) is False)
+c.set_drone_height(3.4, 2.0)
+check("next good H is smoothed (half way)", abs(c.h - 1.65) < 1e-9)
+a, b = SpeedCtrl(height_m=1.0), SpeedCtrl(height_m=2.0)
+check("same picture offset, higher drone -> more metres", b.metres(0.7, 0.5)[0] > a.metres(0.7, 0.5)[0] * 1.99)
+check("height is logged", "h_m" in SpeedCtrl().step(0.0, 0.7, 0.5)[2])
 class FakeDrone:
     def __init__(self, land_after=None):
         self.sent, self.n, self.land_after, self.stopped = [], 0, land_after, 0

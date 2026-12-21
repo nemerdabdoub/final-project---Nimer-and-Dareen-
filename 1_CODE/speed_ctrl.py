@@ -73,6 +73,23 @@ class SpeedCtrl:
         self.v_user = [0.0, 0.0]       # user's ground speed estimate (m/s), smoothed
         self.alpha = 0.15              # smoothing per frame (3 cm box noise at 15 FPS -> ~0.2 m/s left)
         self.v_user_min = 0.2          # below this the user counts as standing (no feed-forward)
+        self.h_default = height_m      # used until a good H reading arrives
+        self.head_m = 1.65             # user's head (turban) height above the floor; set per user
+        self.h_src, self.h_time = "default", None
+
+    def set_drone_height(self, H, t=None):
+        """21.12: feed the DJI Fly 'H' reading (metres above the TAKE-OFF point, full screen only, h_reader.py) here
+        every time session.py reads it (~every 2 s). The controller turns it into the camera height above the user's
+        head. Bad readings are ignored and the last good value is kept. Assumes the user stands on the take-off floor.
+        Returns True if the reading was used."""
+        if H is None:
+            return False
+        above = H - self.head_m
+        if not (0.3 <= above <= 8.0):          # drone below / at head height, or an OCR misread -> do not trust it
+            return False
+        self.h = above if self.h_src == "default" else self.h + 0.5 * (above - self.h)   # smooth the 0.1 m OCR steps
+        self.h_src, self.h_time = "H screen", t
+        return True
 
     def metres(self, cx, cy, width_px=1080):
         """user offset from the point under the camera, metres on the head plane (+x right, +y behind = low in picture)."""
@@ -132,4 +149,4 @@ class SpeedCtrl:
         fwd, vf = self._axis(1, -dy, v[1], dt, FWD_MAP)          # user low in the picture = behind -> fly back
         self.hist.append((t, speed_of(side, SIDE_MAP), speed_of(fwd, FWD_MAP)))
         return side, fwd, {"dx_m": round(dx, 2), "dy_m": round(dy, 2), "want": (round(vs, 2), round(vf, 2)),
-                           "v_est": (round(v[0], 2), round(v[1], 2))}
+                           "v_est": (round(v[0], 2), round(v[1], 2)), "h_m": round(self.h, 2), "h_src": self.h_src}

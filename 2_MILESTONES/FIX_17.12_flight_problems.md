@@ -23,25 +23,32 @@ version of `session.py` is not in git; editing the old one would clash with hers
 
 ## Simulation result (`1_CODE/speed_ctrl_sim.py` -> `M05_data/results/control/speed_ctrl_sim.md`)
 Model from the measured table and delay; per run the true lag (0.4-0.9 s), the speed curve (70-130 %) and the height
-(1.2-1.8 m) are drawn at random and the controller does not know them. 20 runs per row. **Estimated, not flown.**
-The 17.12 `--ovh-kd` and `--ovh-ff` are not in git, so the OLD rows are without them.
+above the head (1.0-2.5 m, = drone at ~2.7-4.2 m as flown) are drawn at random and the controller does not know them.
+20 runs per row. **Estimated, not flown.** The 17.12 `--ovh-kd` and `--ovh-ff` are not in git, so the OLD rows are without them.
 
-| test | OLD 17.12 setting | NEW | 
-|---|---|---|
-| Single steps: overshoot > 15 % | 166/180 (stand/steps) | **2/180** (steps mode, v_max 0.5) |
-| Single steps: settled / median time | 173/180, 1.7 s | **180/180, 2.5 s** (goal 3 s) |
-| Slow walk 0.6 m/s: user within 0.5 m | 64-68 % | **79 %** (walk mode, v_max 0.6) |
-| Slow walk: overshoot when he stops, worst | 1.21 m (4P) | **0.59 m** |
-| Normal walk 1.0 m/s: user in picture | 85 % (4P) | 96 % (walk mode, v_max 1.2) |
-| Normal walk: overshoot when he stops | 0.74 m median (4P) | 0.93 m median (v_max 1.2) |
+| test | OLD 17.12 setting | NEW (guessed height 1.5 m) | NEW + H from the screen (21.12) |
+|---|---|---|---|
+| Single steps: settled | 167/180 | 125/180 | **180/180** |
+| Single steps: median settle time | 1.8 s | 2.9 s | **2.5 s** (goal 3 s) |
+| Single steps: overshoot > 15 % | 120/180 | 7/180 | **1/180** |
+| Slow walk 0.6 m/s: user within 0.5 m | 56-64 % | 76 % (walk mode, v_max 0.6) | **78 %** |
+| Slow walk: overshoot when he stops, worst | 0.59-0.85 m | 0.59 m | 0.61 m |
+| Normal walk 1.0 m/s: user in picture | 92 % (4P) | 100 % (v_max 1.2) | - |
+| Normal walk: overshoot when he stops, median | 0.56 m (4P) | 0.94 m (v_max 1.2) | - |
 
+**H matters most for the steps:** with a guessed height the step size in metres is wrong whenever the drone flies higher
+or lower than guessed (125/180 settled); with the on-screen H every step settled. `SpeedCtrl.set_drone_height(H)` takes the
+DJI Fly H (above the take-off point), subtracts the head height (1.65 m, set per user) and ignores impossible readings.
+
+**Live check by eye:** `python speed_ctrl_live.py` - you move the user with the mouse, OLD rule (left) and NEW (right) follow.
 **Physics limit:** stopping takes about speed x (0.55 s delay + ~0.6 s lag). At 1 m/s that is ~1 m past the user, whatever
 the controller. So: steps mode for Gabi's ladder; walk mode with v_max 0.6 in low rooms (user walks slowly); v_max 1.2
 only in a big empty hall. For guiding this is fine: the user walks at the drone's pace.
 
 ## To plug it in (Dareen's `session.py`, 3 small changes)
 1. At the start of an ABOVE test: `from speed_ctrl import SpeedCtrl` and
-   `sc = SpeedCtrl(height_m=H_drone - 1.6, v_max=0.5)` (steps / stand) or `SpeedCtrl(..., v_max=0.6, match_walk=True)` (walk).
+   `sc = SpeedCtrl(v_max=0.5)` (steps / stand) or `SpeedCtrl(v_max=0.6, match_walk=True)` (walk); `sc.head_m = <user's turban height>`.
+   Where `session.py` reads `h_now = drone.height()` (~every 30 frames, full screen only), add `sc.set_drone_height(h_now, t)`.
 2. Replace the two `ovh_push` lines (git version: lines 751-754) with
    `side, fwd, info = sc.step(t, (tgt[0] + tgt[2]) / 2 / W, (tgt[1] + tgt[3]) / 2 / H, W)`, and call
    `sc.step(t, None, None)` on frames without a target (keeps its model of the drone's speed right). Log `info`.
