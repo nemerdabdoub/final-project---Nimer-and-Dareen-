@@ -27,7 +27,7 @@ import m06_follow as F
 from user_score import user_scores, body_crop, colour_feat, colour_similarity, Gallery
 import numpy as np
 from command_delay_test import small_grey, shift_px
-from ovh_control import ovh_push                  # 15.12: overhead push with optional minimum (dead-zone compensation)
+from ovh_control import ovh_push, OvhPD, OvhFF, OvhMW                  # 15.12: overhead push with optional minimum (dead-zone compensation)
 
 OUT = Path(__file__).resolve().parent.parent / "3_EVIDENCE" / "m06_tracking"
 VIDEO_FPS = 25
@@ -50,6 +50,45 @@ LOCK_UNDER_S = 10.0     # 9.12: from above, lock on the person under the drone d
                         # (max wait ~1.5 % battery: measured 8.5 %/min on 8.12; after 10 s the normal turban pick takes over)
 TURBAN_STEER_S = 10.0   # 9.12 FIX 2: steer on the turban patch at most 10 s after YOLO last had the user
 OVH_K, OVH_DEAD, OVH_MAX = 0.5, 0.08, 0.15   # OVERHEAD follow (8.12): gain, dead band (share of picture), max stick (slow)
+AH_SETTLE, AH_TOL, AH_CREEP = 1.2, 10.0, 50.0   # 16.12 auto height (Gemini check): wait 1.2 s after each burst = brake 0.4 + video 0.55 + 0.25 window (0.55 s video delay + coasting),
+HEAD_MIN_A = 0.0003   # 19.12: head patch is 0.05-0.2 % of the frame in flight (measured 4H/9H/TH7); the 0.3 % default never fired
+                                               # then measure; done within 10 cm below the target; short bursts in the last 50 cm
+TAKEOFF_COUNT, GAP_S, LAND_WARN_S = 3.0, 1.0, 3.0   # 16.12 (Dareen): were 10 / 5 / 10 s - less hovering, more tests per battery
+OVH_KD = 0.0                                 # 16.12: D term (brake) for the overhead slide; 0 = off (old rule)
+_OVH_PD = {}                                 # one OvhPD per axis, made on first use
+
+
+OVH_HYST = 0.0               # 18.12 hysteresis (--ovh-hyst)
+OVH_PRED = 0.0               # 19.12 predictive braking horizon in s (--ovh-pred; 0 = off)
+OVH_MW = False               # 18.12 night: MOVE-AND-WAIT controller (--ovh-mw; ovh_control.OvhMW, mw_sim.py)
+# 19.12 late REQUIREMENT -> DESIGN: the user must end within 0.30 m of the spot under/before the drone (step test band).
+# The old dead band 0.08 picture units = 0.51 m sideways / 0.33 m forward was WIDER than that, so the drone stopped 0.2-0.5 m
+# off and never corrected (13 flights 19.12). Now the dead band is set in GROUND METRES from the requirement, same both axes.
+ACC_M = 0.30                 # requirement (step test settles within +-0.30 m)
+OVH_DEAD_M = 0.21            # dead band per axis in metres = ACC_M / sqrt(2): the dead SQUARE fits inside the 0.30 m CIRCLE
+                             # (review: 0.27 per axis allowed 0.38 m on the diagonal). Sim: calm 6.6 -> 8.4/9, windy 2.5 -> 6.0/9, flips 0.06/s
+OVH_METRES = True            # False with --ovh-pixels (old picture-unit error)
+OVH_DEAD_SET = False         # True when --ovh-dead (picture units) is given -> old behaviour
+OVH_FF, OVH_H_M = 0.0, 2.5   # 16.12: feed-forward (prediction) gain, 0 = off; flight height in m (sets the picture width)
+
+
+def ovh_pd(axis):
+    if axis not in _OVH_PD:
+        if OVH_MW:              # metres per error unit at the reference 3.5 m / -60 (ground_err.py): side 6.33, fwd 4.11
+            import ground_err
+            _OVH_PD[axis] = OvhMW(0.30, ground_err.R_SIDE if axis == "side" else ground_err.R_FWD)
+        elif OVH_FF > 0:          # picture width on the floor: side = 2 h tan(76.1/2) = 1.57 h; forward ~0.88 h (47.5 deg)
+            w = (1.57 if axis == "side" else 0.88) * OVH_H_M
+            _OVH_PD[axis] = OvhFF(OVH_K, OVH_DEAD, OVH_MAX, OVH_MIN, OVH_KD, kff=OVH_FF, width_m=w)
+        else:
+            dead = OVH_DEAD
+            if OVH_METRES and not OVH_DEAD_SET:      # error is in reference units (ground_err) -> metres / R per axis
+                import ground_err
+                dead = OVH_DEAD_M / (ground_err.R_SIDE if axis == "side" else ground_err.R_FWD)
+            _OVH_PD[axis] = OvhPD(OVH_K, dead, OVH_MAX, OVH_MIN, OVH_KD, hyst=OVH_HYST, pred=OVH_PRED)
+    return _OVH_PD[axis]
+
+
 OVH_MIN = 0.0                                # 15.12: minimum push outside the dead band (0 = old rule; test 3M = 0.10)
 ABOVE_TILT = -30        # camera tilt for the from-above steps (deg; tilt_to has no read-back, measured 11.4 px/deg)
 CUES = {
@@ -172,12 +211,14 @@ def wrap(t, n=70):
     return out + ([cur] if cur else [])
 
 
-BACK_MAX = 0.3      # 10.12 (pillar crash): max "backing" per test in stick x seconds (0.25 stick ~1.2 s); ESTIMATED distance
+BACK_MAX = 0.0      # 20.12 (Dareen): OFF by default (0 = no cap) - outdoors it only hurt following. Indoors near walls: --back-max 1.2. 16.12: was 0.3 -> 4F lost the user twice for 7-8 s (backing blocked after 1.2 s while he walked under the drone). 1.2 = ~5 s at 0.25 = ~2-3 m. 10.12 (pillar crash): max "backing" per test in stick x seconds (0.25 stick ~1.2 s); ESTIMATED distance
 
 
 def back_limit(b, fwd, now, back_max=BACK_MAX):
     """10.12: the drone cannot see behind itself. Count how much it backed (stick x s); moving forward gives it back.
     Over back_max -> no more backing (returns fwd >= 0) and hit=True once (say "Too close. Please step back.")."""
+    if back_max <= 0:                                  # 20.12: cap switched off (default)
+        return fwd, False
     dt = min(0.2, max(0.0, now - b.get("t", now)))
     b["t"] = now
     hit = False
@@ -205,6 +246,19 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default="yolo11n.pt")
     ap.add_argument("--max-yaw", type=float, default=0.3)
+    ap.add_argument("--climb-old", action="store_true", help="18.12: old automatic climb (0.5 s bursts) instead of the two-stage climb")
+    ap.add_argument("--ovh-mw", action="store_true", help="18.12 night: MOVE-AND-WAIT from above (one sized push, then wait 0.75 s; dead band 0.30 m)")
+    ap.add_argument("--steer-head", action="store_true", help="19.12: from above, steer on the turban inside the user box (shadow-proof) instead of the box centre")
+    ap.add_argument("--marker-cm", type=float, default=0.0, help="19.12: real side of the floor marker in cm (0 = aruco_target default 18; 36 for the big print)")
+    ap.add_argument("--ovh-pred", type=float, default=0.0, help="19.12: predictive braking - push on the offset predicted this many s ahead (slope of 5 pictures); 0 = off")
+    ap.add_argument("--ovh-hyst", type=float, default=0.0, help="18.12: hysteresis for the from-above push (start again only beyond dead + hyst; 0 = off)")
+    ap.add_argument("--no-nested", action="store_true", help="18.12: switch OFF the nested-box filter before the tracker")
+    ap.add_argument("--guide-after", type=float, default=0.0, help="18.12 MISSION: follow for this many seconds of the step, then hover and GUIDE")
+    ap.add_argument("--mission", default="off", choices=["off", "log", "live"],
+                    help="20.12 M07: mission.py state machine (mission_glue.py). log = senses + writes session_..._mission.csv + events, says and "
+                         "controls NOTHING; live = also speaks its lines and HOVERS whenever it says follow is not allowed. Replaces --guide/--guide-after. Default off.")
+    ap.add_argument("--guide", action="store_true", help="18.12 T GUIDE: hover and guide the user to the floor marker by voice (guide.py)")
+    ap.add_argument("--ovh-pixels", action="store_true", help="18.12: old from-above error in picture units (default now: metres on the ground, ground_err.py)")
     ap.add_argument("--auto-advance", action="store_true", help="simulator test only: SPACE pressed by itself")
     ap.add_argument("--auto", action="store_true",
                     help="AUTOMATIC: 10 s countdown -> take off -> climb to ~1.5 m -> TURN -> FOLLOW -> SIDE -> land")
@@ -251,8 +305,14 @@ def main():
     ap.add_argument("--turban-first", type=float, default=0.0, help="11.12: from above, steer on the turban patch for up to N s after YOLO last had the user (instead of 10 s), ONLY if it is the one turban-sized patch, near the last position and the same size (m05.turban_first). 0 = off (old 10 s rule). Needs --turban-steer.")
     ap.add_argument("--turban-send", action="store_true", help="10.12 FIX: really SEND the from-above turban steering to the drone (before, the send line passed side/forward only when FOLLOWING, so turban steering never moved the drone) + keep the come-back prompt while it steers. OFF by default.")
     ap.add_argument("--reset-lock", action="store_true", help="OLD behaviour (before 9.12 fix 1): forget the user at every test start; for A/B only")
+    ap.add_argument("--fast-tilt", action="store_true", help="19.12 late: quicker camera tilt on the ground (~5 s instead of ~14 s); table-test first")
+    ap.add_argument("--top-imgsz", type=int, default=640, help="19.12: input size for the TOP-VIEW YOLO (960: recall 43 -> 66 %% on 138 hard outdoor frames, 23 -> 35 ms; default 640 = as flown)")
+    ap.add_argument("--ovh-dead", type=float, default=None, help="19.12: OLD dead band in picture units for both axes (0.08 = as flown 19.12: 0.51 m side / 0.33 m fwd). Default now: 0.27 m on the ground (OVH_DEAD_M)")
     ap.add_argument("--ovh-k", type=float, default=None, help="9.12: overhead follow gain (default 0.5)")
     ap.add_argument("--ovh-min", type=float, default=None, help="15.12: overhead MINIMUM push outside the dead band (Neo ignores sticks < ~0.10); test 3M = 0.10, default 0 = old rule")
+    ap.add_argument("--auto-height", type=float, default=0.0, help="16.12: climb stops BY ITSELF at this camera height (cm) measured from the 18 cm ArUco marker on the floor (camera tilted on the ground; marker ~0.6 m in front of the drone). 0 = off (keys). No marker 2 windows in a row -> back to the keys")
+    ap.add_argument("--ovh-kd", type=float, default=None, help="16.12: overhead D term (brake while closing in; test S: 0.5-0.7 m/s at 0.20-0.25); 0 = off")
+    ap.add_argument("--back-max", type=float, default=BACK_MAX, help="max backing per test (stick x seconds). 20.12 default 0 = OFF. Indoors near walls use 1.2 (~2-3 m). 10.12 pillar crash = why it exists")
     ap.add_argument("--ovh-max", type=float, default=None, help="9.12: overhead follow max stick (default 0.15; Nimer 9.12: user left the picture at the edge with the sticks at 0.15)")
     ap.add_argument("--overhead", action="store_true", help="from-above steps with the camera straight down: follow by flying "
                     "forward/back + sideways to keep the user in the middle (no turning) (8.12)")
@@ -269,10 +329,29 @@ def main():
     ap.add_argument("--veto", type=float, default=0.0, help="11.12 score veto: drop the lock when the locked box scores < this for 1 s with no turban (0 = off; 0.25)")
     ap.add_argument("--give-up", type=float, default=0.0, help="10.12: with --search-lost and --auto: after ONE search turn without finding her, hover-wait N s, then end the test -> auto landing (0 = off, as before)")
     ap.add_argument("--fast", type=float, default=1.0, help="simulator test only: multiply step times (0.2 = 5x shorter)")
+    ap.add_argument("--model-top", default="", help="16.12: top-view YOLO (.pt), used only when the camera is at -80..-90 (test 1N)")
+    ap.add_argument("--ovh-ff", type=float, default=0.0, help="16.12: PREDICTION (feed-forward) for a walking user: 1.0 = on, 0 = off")
     a = ap.parse_args()
-    global OVH_K, OVH_MAX, OVH_MIN
+    global OVH_K, OVH_DEAD, OVH_DEAD_SET, OVH_METRES, OVH_MAX, OVH_MIN, OVH_KD, OVH_FF, OVH_H_M, OVH_HYST, OVH_MW, OVH_PRED
+    OVH_FF = a.ovh_ff
+    CLIMB_FAST_MS, TAKEOFF_H_M = 0.31, 1.2   # 17.12 (measured from the ArUco pose): timed climbs gave 0.16-0.31 m/s, take-off hover ~1.2 m
+    if a.climb_confirm and not a.auto_height and a.climb_target:   # 17.12 SAFETY: without a height reading (portrait, no marker) the
+        cap_s = max(1.0, (a.climb_target / 100.0 - TAKEOFF_H_M) / CLIMB_FAST_MS)   # timed climb overshot +0.45 m (low room) and +1.5 m (hall).
+        if cap_s < a.climb_max:                 # Cap = the time to reach the target at the FASTEST measured rate -> it ends at or below it.
+            print(f"[climb] no height reading: climb capped at {cap_s:.1f} s (was {a.climb_max:.0f} s) for target {a.climb_target:.0f} cm")
+            a.climb_max = cap_s
+    OVH_H_M = (a.auto_height or a.climb_target or 250) / 100.0     # flight height -> picture width for the prediction
+    if a.ovh_kd is not None: OVH_KD = a.ovh_kd
+    OVH_HYST = a.ovh_hyst
+    OVH_PRED = a.ovh_pred
+    if a.marker_cm > 0:                     # 19.12: big marker for high tests
+        import aruco_target as _AT
+        _AT.MARKER_CM = a.marker_cm
+    OVH_MW = a.ovh_mw and not a.ovh_pixels
     if a.ovh_min is not None: OVH_MIN = a.ovh_min
     if a.ovh_k is not None: OVH_K = a.ovh_k
+    if a.ovh_dead is not None: OVH_DEAD, OVH_DEAD_SET = a.ovh_dead, True
+    OVH_METRES = not a.ovh_pixels
     if a.ovh_max is not None: OVH_MAX = a.ovh_max
     OVH_ROOM = a.hover_only or a.overhead                     # 8.12: drone goes over the user (camera down)
     if a.max_fwd is not None:
@@ -301,6 +380,10 @@ def main():
     m05.HEAD_PART = F.HEAD_DEFAULT
     m05.TURBAN_HSV = m05.TURBAN_HSV_FLIGHT                    # 7.12: indoor turban colour too
     model = m05.load_model(a.model)
+    model_top = None                                   # 16.12: second YOLO trained on TOP VIEWS, used ONLY at -80..-90 deg
+    if a.model_top:                                    # (replay model: side extra boxes 25 vs 2 -> never at level)
+        from ultralytics import YOLO
+        model_top = YOLO(a.model_top)
     sim = os.environ.get("DRONE_SIM")
     if "DRONE_SIM" in os.environ and not (sim and os.path.isfile(sim)):   # 13.12 SAFETY: a simulator run whose video is missing
         print(f"STOP: DRONE_SIM is set but the video '{sim}' does not exist - refusing to fall back to the REAL drone.")
@@ -313,7 +396,8 @@ def main():
     vpath, cpath = OUT / f"session_{stamp}.mp4", OUT / f"session_{stamp}.csv"
     writer, written, t0 = None, 0, time.perf_counter()
     rpath, rwriter = OUT / f"session_{stamp}_raw.mp4", None   # CLEAN video (no boxes/text, same frames) for tracker re-runs + CVAT (R1)
-    rows, events = [], []
+    lap = {}
+    rows, events, hcurve = [], [], []   # hcurve 16.12: climb height curve
     step, running, step_t0 = 0, False, None
     fol, ctl = F.Follower(veto=a.veto or None), None
     fps, t_prev, n = 0.0, time.perf_counter(), 0
@@ -421,15 +505,21 @@ def main():
         if mode == "STICK":                            # 10.12 STICK LADDER: where does the drone START to move? (dead zone)
             ax = a.ladder_axis                         # each value +, then - (comes back to the start heading/place)
             dur = 2.5 if ax == "yaw" else 3.0             # 13.12 review 3: fwd/side need ~3 s (lag ~0.4 s x 3 + 0.55 s delay, then >= 1.2 s steady)
-            vals = [float(v) for v in a.ladder_values.split(",")]
+            vals = [float(v.split("@")[0]) for v in a.ladder_values.split(",")]
             first = 2.0
             if ax != "yaw":                            # forward/side: camera STRAIGHT DOWN over a textured floor -> the floor
                 first = 10.0                           # slides through the picture; m/s = px/s / f x height (stick_ladder.py --height)
                 if real:
                     import gimbal
                     bg(lambda: (gimbal.tilt_to(-90), "camera down for the ladder")[1], "tilt")
-            pulses = [(now + first + (dur + 2.0) * i, v if i % 2 == 0 else -v, dur, f"{ax} {v:.2f}", ax)
-                      for i, v in enumerate(x for v in vals for x in (v, v))]
+            if "@" in a.ladder_values:                 # 19.12 test SP (AI sim review): SHORT pulses 'stick@seconds', each +, then -,
+                pl = [tuple(float(q) for q in v.split("@")) for v in a.ladder_values.split(",")]   # 3.5 s apart: how far does
+                pulses, tt = [], now + first                                                     # ONE short push move it?
+                for i, (v, d_) in enumerate(x for p_ in pl for x in (p_, p_)):
+                    pulses.append((tt, v if i % 2 == 0 else -v, d_, f"{ax} {v:.2f} for {d_:.1f} s", ax)); tt += d_ + 3.5
+            else:
+                pulses = [(now + first + (dur + 2.0) * i, v if i % 2 == 0 else -v, dur, f"{ax} {v:.2f}", ax)
+                          for i, v in enumerate(x for v in vals for x in (v, v))]
         dl_done.clear()
         giveup.update(t=None, go=False)
         cue["said"] = set()
@@ -441,7 +531,10 @@ def main():
         name, mode = STEPS[step][0], STEPS[step][1]
         drone.stop()
         nxt_above = step + 1 < len(STEPS) and STEPS[step + 1][1] == "ABOVE" and (not a.auto or step + 1 in AUTO_STEPS)
-        if mode == "ABOVE" and real and not nxt_above:
+        # 16.12 (Dareen): last test of an auto flight -> it LANDS next: do NOT level the camera in the air first (7-15 s of
+        # hovering, "LAND waited 15.1 s for the camera drag"); camera down at landing also lets the "someone under?" check work.
+        last_auto = a.auto and not any(k_s > step for k_s in AUTO_STEPS)
+        if mode == "ABOVE" and real and not nxt_above and not last_auto:
             import gimbal
             cam["down"] = False
             def _level():                                   # 9.12: it is at above_tilt -> straight back up (4 drags, ~7 s,
@@ -450,7 +543,7 @@ def main():
                                      (cam["tv"].deg if cam.get("tv") is not None else a.above_tilt)))   # 10.12/13.12: follow / two-view moved it
                 return "camera level"
             bg(_level, "tilt")
-        if mode == "STICK" and a.ladder_axis != "yaw" and real:
+        if mode == "STICK" and a.ladder_axis != "yaw" and real and not last_auto:
             import gimbal
             def _level_l():
                 with touch_lock:
@@ -462,6 +555,7 @@ def main():
         running = False
         step = min(step + 1, len(STEPS) - 1)
 
+    vsize = {"wh": None}                                       # 16.12: size the videos were opened with
     lock_wait = {"said": -99.0}                                # 9.12 check A: last "only the user under me" prompt
     screens = {"n": 0}                                         # 9.12: full phone screens saved (for the H reader)
     come_back = {"since": None, "said": -99.0}                 # 9.12: "come back under me" voice prompt from above
@@ -550,8 +644,20 @@ def main():
                 model.predictor.trackers = []                     # the tracker reads its yaml only once: rebuild on camera down/up
                 cam["trk_top"] = top
                 events.append((round(now - t0, 2), f"TRACKER {'TOP (conf 0.10)' if top else 'LEVEL (conf 0.25)'}"))
-            r = model.track(fr, persist=True, classes=[0], conf=0.10 if top else m05.CONF,
-                            tracker="botsort_top.yaml" if top else "botsort.yaml", verbose=False)[0]
+            use_top = model_top is not None and top and a.above_tilt <= -55   # 16.12 replay model passes -60 AND -90 (99 / 97 %); level = old
+            if use_top and not cam.get("mt_said"):
+                cam["mt_said"] = True
+                events.append((round(now - t0, 2), "MODEL TOP-VIEW YOLO (camera straight down)"))
+            if not a.no_nested and not cam.get("nf_on"):     # 18.12: drop a box nested inside a bigger one BEFORE the tracker
+                import nested_filter                            # (17.12 4.5 m replay: ID changes 43 -> 0; 3.5 m: 0 -> 0)
+                for mdl in (model, model_top):
+                    if mdl is not None:
+                        nested_filter.attach(mdl)
+                cam["nf_on"] = True
+                events.append((round(now - t0, 2), "NESTED FILTER on (box inside a bigger box dropped before the tracker)"))
+            r = (model_top if use_top else model).track(fr, persist=True, classes=[0], conf=0.25 if use_top else (0.10 if top else m05.CONF),
+                            tracker="botsort_top.yaml" if top else "botsort.yaml", verbose=False,
+                            imgsz=a.top_imgsz if use_top else 640)[0]
             boxes = r.boxes.xyxy.cpu().numpy().astype(int).tolist()
             ids = r.boxes.id.cpu().numpy().astype(int).tolist() if r.boxes.id is not None else [None] * len(boxes)
             mask = m05.turban_mask_boxes(fr, boxes)              # 9.12 speed: colour only where the hybrid reads it (identical picks 240/240)
@@ -706,11 +812,12 @@ def main():
                         back_b["h0"] = h_now               # user's size when this backing started
                     elif fwd >= 0 and now >= back_b.get("rec_until", 0):
                         back_b["h0"] = None
-                    fwd, b_hit = back_limit(back_b, fwd, now)
+                    fwd, b_hit = back_limit(back_b, fwd, now, a.back_max)
                     if b_hit:
                         h0 = back_b.get("h0")
                         shrink = (h0 - h_now) / h0 if (h0 and h_now is not None) else None
-                        if shrink is not None and shrink < 0.05:
+                        above = a.overhead and mode == "ABOVE"   # 17.12: from above the user barely shrinks when backing -> false "Bumped"
+                        if shrink is not None and shrink < 0.05 and not above:
                             # backed ~1 s but the user did NOT get smaller -> the drone did not move -> it is stuck behind
                             back_b["rec_until"] = now + 1.0
                             back_b["used"] = BACK_MAX + 0.15   # no more backing until it has moved forward again
@@ -720,7 +827,8 @@ def main():
                         else:
                             events.append((round(t, 2), f"BACK LIMIT: backed {back_b['used']:.2f} stick-s - stop backing"
                                                         + (f" (user {shrink * 100:.0f} % smaller)" if shrink is not None else "")))
-                            say("Too close. Please step back.", alert=True)
+                            if not above:
+                                say("Too close. Please step back.", alert=True)
                     if a.overhead and mode == "ABOVE":     # OVERHEAD (8.12): camera straight down -> keep the user in the
                         yaw = fwd = side = 0.0             # middle by flying forward/back + sideways, no turning
                         tgt = box if (state == "FOLLOWING" and box is not None) else None
@@ -745,13 +853,36 @@ def main():
                             if tgt is not None:                # (only up to TURBAN_STEER_S after she was last seen: a red
                                 steer_src = "turban"           #  object alone can never pull the drone away for long)
                                 tgt_turban["box"] = tgt
+                        if tgt is not None and a.steer_head and steer_src != "turban":   # 19.12 SHADOW FIX (reviews): steer on the
+                            hb = next((b for b, ar in m05.turban_blobs(fr, min_a=HEAD_MIN_A)   # turban INSIDE her box, not the box centre
+                                       if tgt[0] <= (b[0] + b[2]) / 2 <= tgt[2] and tgt[1] <= (b[1] + b[3]) / 2 <= tgt[3]), None)
+                            if hb is not None:                    # (low sun: the box can include her long shadow)
+                                tgt = hb
+                                steer_src = "head"
                         if tgt is not None:
                             ex = (tgt[0] + tgt[2]) / 2 / W - 0.5      # + = user right of centre -> fly right
                             ey = (tgt[1] + tgt[3]) / 2 / H - 0.5      # + = user low in the picture = behind -> fly back
-                            if abs(ex) > OVH_DEAD:            # 15.12: same rule via ovh_push (+ optional minimum push)
-                                side = ovh_push(ex, OVH_K, OVH_DEAD, OVH_MAX, OVH_MIN)
-                            if abs(ey) > OVH_DEAD:
-                                fwd = -ovh_push(ey, OVH_K, OVH_DEAD, OVH_MAX, OVH_MIN)
+                            if not a.ovh_pixels:                       # 18.12: error in METRES on the ground (ground_err.py),
+                                import ground_err                      # scaled so 3.5 m / -60 = the old tuning; lower = gentler
+                                h_c = (auto.get("cl") or {}).get("ah_last")
+                                h_m = h_c / 100.0 if h_c else OVH_H_M
+                                ex, ey = ground_err.to_ref(ex, ey, h_m, a.above_tilt)
+                                if a.steer_head and steer_src in ("head", "turban"):   # review 2: no height gate (it made a 2.3x jump at 2.3 m); continuous clamp 0.3-1
+                                    # 19.12 HEAD PLANE (review): the turban is ~1.7 m up, closer to the camera than the waist
+                                    # (box centre ~0.9 m) the tuning was made on -> 1 m of drone motion = more pixels -> ~1.4x
+                                    # stronger loop at 3.5 m. Scale back so TH has the same real gain as the box steering.
+                                    hf = max(0.3, min(1.0, (h_m - 1.7) / max(0.5, h_m - 0.9)))
+                                    ex, ey = ex * hf, ey * hf
+                                if not auto.get("metres_said"):
+                                    auto["metres_said"] = True
+                                    events.append((round(t, 2), f"CONTROL IN METRES: height {h_m:.2f} m ({'marker' if h_c else 'target'}), camera {a.above_tilt:.0f}, dead band "
+                                                    + (f"{OVH_DEAD:.3f} units (--ovh-dead)" if OVH_DEAD_SET else f"{OVH_DEAD_M:.2f} m (goal {ACC_M:.2f} m)")))
+                            # 15.12 ovh_push (+ optional minimum push); 16.12 OvhPD adds the D term (kd 0 = identical to ovh_push)
+                            if auto.get("src_prev") is not None and auto.get("src_prev") != steer_src:   # 19.12 review: box<->turban
+                                ovh_pd("side").reset(); ovh_pd("fwd").reset()   # switch = a jump, not movement -> fresh history
+                            auto["src_prev"] = steer_src
+                            side = ovh_pd("side").update(ex, t)
+                            fwd = -ovh_pd("fwd").update(ey, t)
                     if mode == "ORBIT" and state == "FOLLOWING":
                         side = ORBIT_SIDE                  # steady slide; yaw keeps her centred, fwd keeps the distance = circle
                     # 9.12 (Dareen): people around are fine - hold only when ANYONE (user or not) fills a big part of the
@@ -777,7 +908,7 @@ def main():
                             big = max(((b[2] - b[0]) * (b[3] - b[1]) / (W * H) for b in boxes), default=0.0)  # someone really
                             cv2.imwrite(str(OUT / f"session_{stamp}_close_{t:06.1f}s_area{big:.2f}.jpg"), fr)   # was ~1 m
                             events.append((round(t, 2), f"CLOSE ALARM biggest box {big:.2f} of the picture"))
-                    if a.overhead and mode == "ABOVE":     # 9.12: from above the user leaves the picture fast and the drone
+                    if a.overhead and mode == "ABOVE" and not (a.test or "").upper().endswith("R"):     # 9.12: from above the user leaves the picture fast and the drone
                         if state == "FOLLOWING" or (steer_src and a.turban_send):  # cannot search -> ASK her to come back (10.12: turban steering counts as "seen" only when it is really sent)
                             come_back["since"] = None
                         elif come_back["since"] is None:
@@ -858,14 +989,47 @@ def main():
                     if tv is not None and mode == "ABOVE" and not cam["drag"]:   # 13.12 LOST PLAN step 4: creep the way he went
                         tv_creep = tv.creep(now, state)
                         if tv_creep < 0:
-                            tv_creep, _ = back_limit(back_b, tv_creep, now)     # backing only inside the backing budget
+                            tv_creep, _ = back_limit(back_b, tv_creep, now, a.back_max)     # backing only inside the backing budget
                         if tv_creep and cam.get("creep_log") != tv.find_from:
                             cam["creep_log"] = tv.find_from
                             events.append((round(t, 2), f"LOST PLAN: not found {twoview_consts[0]:.0f} s after the switch - creep "
                                                         f"{'forward' if tv_creep > 0 else 'back'} {abs(tv_creep):.2f} for max {twoview_consts[1]:.1f} s"))
                     if tv is not None and mode == "ABOVE" and state != "FOLLOWING" and yaw and not tv.may_search(now):
                         yaw = 0.0                           # 13.12: no search turn while looking DOWN / right after a switch
-                    if a.hover_only or cam["drag"]:     # 10.12: hover while the camera drag runs                       # OVERHEAD (8.12): the drone only holds its own position, no sticks
+                    mission_hold = False
+                    if a.mission != "off" and mode == "ABOVE":     # 20.12 M07: mission.py (never sends sticks itself)
+                        import mission_glue as MG
+                        if "mr" not in cam:
+                            cam["mr"] = MG.MissionRunner()
+                        n_log = len(cam["mr"].m.log)
+                        md, m_info = cam["mr"].update(fr, box, t, state == "FOLLOWING", authorized=not cam["drag"])
+                        for lg in cam["mr"].m.log[n_log:]:
+                            events.append((round(t, 2), f"MISSION {lg[1]} -> {lg[2]}: {lg[3]}"))
+                        if md.say:
+                            events.append((round(t, 2), f"MISSION SAY{'' if a.mission == 'live' else ' (log only, not spoken)'}: {md.say}"))
+                            if a.mission == "live":
+                                say(md.say)
+                        mission_hold = a.mission == "live" and not md.follow       # not allowed to follow -> hover
+                    guide_now = (a.guide or (a.guide_after > 0 and auto.get("phase") == "run" and now - auto["t"] >= a.guide_after)) and a.mission == "off"
+                    if guide_now and not a.guide and not cam.get("gm_said"):   # 18.12 MISSION: follow first, then hover + guide
+                        cam["gm_said"] = True
+                        events.append((round(t, 2), f"MISSION: follow done -> GUIDE to the target (after {a.guide_after:.0f} s)"))
+                    if guide_now and mode == "ABOVE":        # 18.12 T GUIDE: voice guides the user to the floor marker (guide.py)
+                        import guide as GD
+                        if "g" not in cam:
+                            cam["g"] = GD.Guide()
+                        ub = box if box is not None else (max(boxes, key=lambda b: (b[2] - b[0]) * (b[3] - b[1])) if boxes else None)
+                        if real and getattr(drone, "fullscreen", False) and now - cam.get("g_ht", 0) > 1.0:   # 18.12 full screen: drone's H (OCR ~50-80 ms, once a second)
+                            cam["g_ht"] = now
+                            try:
+                                cam["g_h"] = drone.height()
+                            except Exception:
+                                cam["g_h"] = None
+                        g_line, g_info = cam["g"].update(fr, ub, t, h_screen=cam.get("g_h"))
+                        if g_line:
+                            say(g_line)
+                            events.append((round(t, 2), f"GUIDE: {g_line} {g_info}"))
+                    if a.hover_only or cam["drag"] or mission_hold or (guide_now and mode == "ABOVE"):     # 20.12 mission_hold; 18.12 guide = hover; 10.12: hover while the camera drag runs                       # OVERHEAD (8.12): the drone only holds its own position, no sticks
                         drone.stop()
                     elif tv_creep:                          # 13.12 lost plan: slow creep (forward at -60 / back at -90 only)
                         drone.send_speeds(forward=tv_creep, right=0.0, yaw_cw=0.0)
@@ -918,48 +1082,91 @@ def main():
             c_box = box if box is not None else (tgt_turban["box"] if steer_src == "turban" else None)
             c_n, c_h, c_s, c_v = m05.turban_stats(fr, c_box, light)
             col_row = [c_n, "" if c_h is None else c_h, "" if c_s is None else c_s, "" if c_v is None else c_v, round(light)]
+            if t - lap.get("t", -99) >= 20:                     # 16.12: laptop battery + charger + FPS every 20 s (full screen
+                lap["t"] = t                                    # was 4 FPS in 2 flights, 16 FPS in 1 -> find out if the charger is why)
+                try:
+                    import psutil
+                    bt = psutil.sensors_battery()
+                    events.append((round(t, 2), f"LAPTOP battery {bt.percent:.0f} % {'CHARGER' if bt.power_plugged else 'ON BATTERY'}"
+                                                f", {fps:.1f} FPS, picture {W}x{H}"))
+                except Exception:
+                    pass
             rows.append([round(t, 2), name, int(running), state, fol.user_id if box is not None else "",
                          *(box or ["", "", "", ""]), round(yaw, 3), round(fwd, 3), round(side, 3), round(fps, 1), drone_batt, drone_h,
                          round(tsc[k_box], 2) if k_box is not None else "", round(scores[k_box], 2) if k_box is not None else "",
                          steer_src, *col_row])
             # ---- picture: boxes + guidance
             disp = fr.copy() if a.simple else None              # 8.12: clean screen for the user (the saved video keeps all)
+            tcv = np.zeros_like(fr)                             # 16.12 (Dareen): ALL text in a strip ABOVE the picture, not on it
             F.draw(fr, boxes, ids, box, "LOW_BATTERY" if low_batt else ("VIDEO_FROZEN" if frozen else state), fol.user_id, yaw, fwd, fps,
                    f"SESSION {step + 1}/{len(STEPS)}: {name}  {'RUNNING' if running else 'press SPACE to start'}"
-                   + (f"  {max(0, secs - (now - step_t0)):.0f}s left" if running and secs else ""), scores)
-            text_lines(fr, ["PILOT: " + l if i == 0 else "       " + l for i, l in enumerate(wrap(pilot))], 100, (0, 255, 255))
-            text_lines(fr, ["USER: " + l if i == 0 else "      " + l for i, l in enumerate(wrap(user))], 200, (255, 255, 255))
+                   + (f"  {max(0, secs - (now - step_t0)):.0f}s left" if running and secs else ""), scores, txt=tcv)
+            text_lines(tcv, ["PILOT: " + l if i == 0 else "       " + l for i, l in enumerate(wrap(pilot))], 100, (0, 255, 255))
+            text_lines(tcv, ["USER: " + l if i == 0 else "      " + l for i, l in enumerate(wrap(user))], 200, (255, 255, 255))
             if busy["txt"]:
-                text_lines(fr, [busy["txt"]], H - 60, (255, 200, 0), 0.6)
-            text_lines(fr, [f"turban: {c_n} px  hue {c_h if c_h is not None else '-'}  sat {c_s if c_s is not None else '-'}"
+                text_lines(tcv, [busy["txt"]], H - 60, (255, 200, 0), 0.6)
+            text_lines(tcv, [f"turban: {c_n} px  hue {c_h if c_h is not None else '-'}  sat {c_s if c_s is not None else '-'}"
                             f"  val {c_v if c_v is not None else '-'}   light {light:.0f}"], H - 90, (0, 200, 255), 0.6)
+            out_v = F.with_panel(fr, tcv)                       # 16.12: saved video = text strip + picture
             if writer is None:
-                writer = cv2.VideoWriter(str(vpath), cv2.VideoWriter_fourcc(*"mp4v"), VIDEO_FPS, (W, H))
+                writer = cv2.VideoWriter(str(vpath), cv2.VideoWriter_fourcc(*"mp4v"), VIDEO_FPS, (out_v.shape[1], out_v.shape[0]))
+                vsize["wh"] = (W, H)
+                vsize["out"] = (out_v.shape[1], out_v.shape[0])
             if raw is not None and rwriter is None:
-                rwriter = cv2.VideoWriter(str(rpath), cv2.VideoWriter_fourcc(*"mp4v"), VIDEO_FPS, (W, H))
-            if fr.shape[:2] == (H, W):
+                rwriter = cv2.VideoWriter(str(rpath), cv2.VideoWriter_fourcc(*"mp4v"), VIDEO_FPS, vsize["wh"])
+            # 16.12 BUG: the phone went to FULL SCREEN after the video started -> new frame size -> every later frame was dropped
+            # (test 4F: 21 s saved of 150 s). Now frames of another size are resized to the video size instead of dropped.
+            fr_v = out_v if out_v.shape[1::-1] == vsize["out"] else cv2.resize(out_v, vsize["out"])
+            raw_v = raw if raw is None or raw.shape[1::-1] == vsize["wh"] else cv2.resize(raw, vsize["wh"])
+            if (W, H) != vsize["wh"] and not vsize.get("said"):
+                vsize["said"] = True
+                events.append((round(t, 2), f"VIDEO: picture size changed to {W}x{H}, saved resized to {vsize['wh'][0]}x{vsize['wh'][1]}"))
+            if True:
                 while written < int(t * VIDEO_FPS) + 1:
-                    writer.write(fr)
-                    if rwriter is not None and raw is not None:
-                        rwriter.write(raw)
+                    writer.write(fr_v)
+                    if rwriter is not None and raw_v is not None:
+                        rwriter.write(raw_v)
                     written += 1
             if running and name in CUES:                       # ---- real-time commands for the user
                 el_s = now - step_t0
                 for k_c, (at, txt) in enumerate(CUES[name]):
                     if el_s >= at and k_c not in cue["said"]:
                         cue["said"].add(k_c)
+                        cue["last_say"] = None             # 16.12 BUG: "One more step AWAY." twice in a row was swallowed as a repeat
                         say(txt)
             if cue["text"]:
-                text_lines(fr, ["NEXT: " + cue["text"]], 300, (0, 255, 0), 1.5)
+                text_lines(tcv, ["NEXT: " + cue["text"]], 300, (0, 255, 0), 1.5)
             if auto["phase"]:                                  # ---- AUTOMATIC sequence
                 el = now - auto["t"]
                 ph = auto["phase"]
                 if ph == "countdown":
-                    msg = (f"TAKE OFF IN {max(0, 10 - el):.0f} s - {T_NEXT}" if OVH_ROOM
-                           else f"AUTO: TAKE OFF IN {max(0, 10 - el):.0f} s  (Esc = cancel)")
-                    if el < 1:
-                        say(("Taking off in ten seconds. Stand back." if a.stand else "Taking off in ten seconds. Sit next to the drone.") if OVH_ROOM else
-                            "Taking off in ten seconds. Stand four meters in front of the drone.", beeps=2)
+                    # 16.12 (Dareen): camera tilt ON THE GROUND before take-off (was ~19.5 s of hovering after the climb).
+                    # Only for from-above runs without clothes learning (enrol needs a level camera). Take-off waits for it.
+                    if (real and a.no_enrol and not cam["down"] and AUTO_STEPS
+                            and STEPS[AUTO_STEPS[0]][1] == "ABOVE"):
+                        cam["down"], cam["busy"], cam["ground"] = True, True, True
+
+                        def _tilt_ground():
+                            import gimbal
+                            try:
+                                took = gimbal.tilt_to(a.above_tilt, fast=a.fast_tilt)
+                                events.append((round(time.perf_counter() - t0, 2), f"CAMERA tilt done in {took:.1f} s ({'fast' if a.fast_tilt else 'normal'})"))
+                            finally:
+                                cam["busy"] = False
+                        threading.Thread(target=_tilt_ground, daemon=True).start()
+                        events.append((round(t, 2), f"CAMERA tilt on the ground to {a.above_tilt} deg (before take-off)"))
+                        say("Camera tilting first. Hands off the phone.", beeps=0)
+                    if cam.get("busy"):
+                        auto["t"] = now                            # hold the countdown until the camera is set
+                        el = 0.0
+                    msg = (f"TAKE OFF IN {max(0, TAKEOFF_COUNT - el):.0f} s - {T_NEXT}" if OVH_ROOM
+                           else f"AUTO: TAKE OFF IN {max(0, TAKEOFF_COUNT - el):.0f} s  (Esc = cancel)")
+                    if cam.get("busy"):
+                        msg = "CAMERA TILTING ON THE GROUND - hands off the phone"
+                    elif not auto.get("cd_said"):
+                        auto["cd_said"] = True
+                        say(("Taking off in three seconds. Stand back." if a.stand else "Taking off in three seconds. Sit next to the drone.") if OVH_ROOM else
+                            "Taking off in three seconds. Stand four meters in front of the drone.", beeps=2)
                     lay_bad = None
                     if real and a.layout:                      # 11.12: right DJI Fly layout before take-off (A?F = full screen)
                         try:
@@ -968,19 +1175,19 @@ def main():
                                 lay_bad = "FULL SCREEN" if a.layout == "fullscreen" else "NORMAL (portrait) view"
                         except Exception:
                             pass
-                    if el >= 9 and lay_bad:
+                    if el >= TAKEOFF_COUNT - 1 and lay_bad:
                         if now - auto.get("lay_said", 0) > 6:
                             auto["lay_said"] = now
                             say(f"Put DJI Fly in {lay_bad} now. I wait.", alert=True)
                             events.append((round(t, 2), f"WAITING for DJI Fly layout {a.layout}"))
                         msg = f"PUT DJI FLY IN {lay_bad} - take-off waits"
-                        auto["t"] = now - 9                         # hold the countdown at 1 s until the phone matches
-                    elif el >= 10 and real and isinstance(drone_batt, (int, float)) and drone_batt < MIN_TAKEOFF_BATT:
+                        auto["t"] = now - (TAKEOFF_COUNT - 1)       # hold the countdown at 1 s until the phone matches
+                    elif el >= TAKEOFF_COUNT and real and isinstance(drone_batt, (int, float)) and drone_batt < MIN_TAKEOFF_BATT:
                         # 10.12: a flight started at 38 % hit the 30 % stop after 30 s -> no following, no slide, test wasted
                         say(f"Battery {drone_batt} percent. Too low to start a test. Change the battery.", alert=True)
                         events.append((round(t, 2), f"NO TAKE OFF: battery {drone_batt} % < {MIN_TAKEOFF_BATT} %"))
                         auto.update(phase="", t=now)
-                    elif el >= 10:
+                    elif el >= TAKEOFF_COUNT and not cam.get("busy"):
                         events.append((round(t, 2), "AUTO take off"))
                         auto_bg(lambda: drone.takeoff(log=print), "take off")
                         auto.update(phase="takeoff", t=now)
@@ -1008,7 +1215,7 @@ def main():
                         say("Got you." if enrol else "Could not learn you. Using the turban only.", beeps=0)
                         auto.update(phase="gap", t=now)
                 elif ph == "gap" and low_batt:             # 10.12: battery low between tests -> land, do not start the next one
-                    say("Battery low. Move out from under the drone. Landing in ten seconds.", alert=True)
+                    say("Battery low. Move out from under the drone. Landing in three seconds.", alert=True)
                     events.append((round(t, 2), "LANDING WARNING 10 s (low battery)"))
                     auto.update(phase="prelanding", t=now)
                 elif ph == "gap":
@@ -1017,7 +1224,7 @@ def main():
                     if auto.get("next_said") != auto["k"]:       # 12.12: say it ONCE (was: only if checked within 1 s -> sometimes skipped)
                         auto["next_said"] = auto["k"]
                         say(f"Next: {_simple_test(a.test)}. Get ready." if a.test else f"Next: {nxt}. Get ready.", beeps=2)   # 11.12: say the LOCKED test name, not the internal step
-                    if el >= 5:
+                    if el >= GAP_S:
                         step = AUTO_STEPS[auto["k"]]
                         if STEPS[step][1] == "ABOVE" and not auto.get("climbed"):
                             auto.update(phase="handclimb", t=now)
@@ -1028,6 +1235,12 @@ def main():
                             auto.update(phase="run", t=now)
                 elif ph == "handclimb" and a.climb_confirm:   # ROOM (8.12): climb in bursts, the user confirms the height
                     c = auto.setdefault("cl", {"used": 0.0, "burst": min(a.climb_first, a.climb_max), "t0": now, "win": None})
+                    if cam.get("down") or not real:            # 16.12: HEIGHT CURVE, every frame of every climb, saved by itself
+                        import aruco_target as AT              # -> <session>_height_curve.csv + .png (height_curve.py)
+                        tg_c = AT.find_target(fr)
+                        p_c = AT.pose(tg_c, W, H) if tg_c else None
+                        hcurve.append((round(t, 3), "burst" if c["win"] is None else "pause",
+                                       round(p_c["height"] * 100, 1) if p_c and 0.2 < p_c["height"] < 8.0 else ""))
                     if c["win"] is None:                       # climbing a burst
                         run_s = now - c["t0"]
                         sth, up_dir = c.get("st_h"), c.get("dir", 1) > 0
@@ -1044,36 +1257,102 @@ def main():
                             events.append((round(t, 2), f"CLIMB burst {'DOWN ' if c.get('dir', 1) < 0 else ''}{c['burst']:.1f} s (net up {c['used']:.1f} s)"))
                             c["win"], key_space["hit"], key_space["down"], key_space["ok"] = now, False, False, False
                             c["asked"] = True
-                            say("Height? Space higher, D lower, K okay.", beeps=1)
+                            say("Height? Space higher, D lower, K okay.", beeps=0 if (a.auto_height > 0 and not c.get("ah_off")) else 1)
                         used = c["used"] + min(run_s, c["burst"])
                     else:                                      # confirmation window
                         used = c["used"]
                         left = 5 - (now - c["win"])
+                        # 16.12 AUTO HEIGHT (Dareen; reviewed with Gemini): climb - stop - wait - MEASURE - decide. The drone hovers
+                        # while we measure, so the 0.55 s video delay cannot make it overshoot (no prediction needed).
+                        if a.auto_height > 0 and (cam.get("down") or not real) and not c.get("ah_off"):   # sim: replay frames
+                            import aruco_target as AT
+                            tg = AT.find_target(fr)
+                            p_m = AT.pose(tg, W, H) if tg else None
+                            if p_m and 0.2 < p_m["height"] < 8.0:
+                                c.setdefault("ah_hs", []).append((now, p_m["height"] * 100))
+                            if now - c["win"] >= AH_SETTLE:
+                                hs_w = [hh for tt, hh in c.get("ah_hs", []) if tt >= c["win"] + AH_SETTLE - 0.3]   # only frames taken after the drone stopped
+                                c["ah_hs"] = []
+                                if not hs_w and real and getattr(drone, "fullscreen", False):   # 16.12: FULL SCREEN shows H ->
+                                    try:                                                        # read it (OCR) when no marker
+                                        h_ocr = drone.height()
+                                    except Exception:
+                                        h_ocr = None
+                                    if h_ocr is not None and 0.2 < h_ocr < 12.0:   # 19.12: screen H works high too (2X tests up to 10 m)
+                                        hs_w = [h_ocr * 100]
+                                        events.append((round(t, 2), f"AUTO HEIGHT from the screen H {h_ocr:.1f} m (no marker)"))
+                                if not hs_w:
+                                    c["ah_miss"] = c.get("ah_miss", 0) + 1
+                                    if c["ah_miss"] >= 2:          # never climb blind: back to the keys
+                                        c["ah_off"] = True
+                                        events.append((round(t, 2), "AUTO HEIGHT off: no floor marker seen -> keys"))
+                                        say("No floor marker. Use the keys. Space higher, K okay.", alert=True)
+                                    else:
+                                        c["win"] = now             # look once more (hovering)
+                                else:
+                                    c["ah_miss"] = 0
+                                    hm = float(np.median(hs_w))
+                                    c["ah_last"] = hm
+                                    events.append((round(t, 2), f"AUTO HEIGHT marker {hm:.0f} cm (target {a.auto_height:.0f})"))
+                                    c["ah_max"] = max(c.get("ah_max", 0.0), hm)
+                                    c["ah_hist"] = (c.get("ah_hist", []) + [hm])[-5:]
+                                    if hm < c["ah_max"] - 50:      # 19.12 2X5: pilot landing by hand while we pushed up -> stop fighting
+                                        c["ah_off"] = True
+                                        events.append((round(t, 2), f"AUTO HEIGHT off: height fell {c['ah_max'] - hm:.0f} cm (pilot?) -> no more climb"))
+                                        say("Height dropping. Auto climb off.", alert=True)
+                                        hm = None
+                                    elif len(c["ah_hist"]) == 5 and c["ah_hist"][-1] - c["ah_hist"][0] < 10 and a.auto_height - hm >= AH_CREEP:   # tuned: no rise over 5 readings, and not in the slow creep zone
+                                        c["ah_stuck"] = True
+                                        c["done"] = True           # 19.12 2X5: 5 pushes, no rise (DJI H 4.2 m, 0.0 m/s) -> stop, fly at this height
+                                        events.append((round(t, 2), f"AUTO HEIGHT stuck at {hm:.0f} cm (5 pushes, no rise) -> test at this height"))
+                                        say("Not climbing. Starting at this height.", alert=True)
+                                        hm = None
+                                if hs_w and hm is None:
+                                    pass
+                                elif hs_w:
+                                        if hm >= a.auto_height - AH_TOL and hm <= a.auto_height + 30:
+                                            key_space["ok"] = True
+                                        elif hm > a.auto_height + 30 or hm >= a.climb_stop_cm:
+                                            key_space["down"] = True
+                                        else:
+                                            gap = a.auto_height - hm      # 18.12 TWO-STAGE (Gemini): far -> ONE long burst to
+                                            if gap < AH_CREEP or a.climb_old:   # (--climb-old = the 17.12 small bursts, fallback)
+                                                c["next_burst"] = 0.25 if gap < AH_CREEP else 0.5
+                                            else:                         # then small pushes; was 0.5 s + 1.2 s pause each = 9-14 pauses (17.12)
+                                                c["next_burst"] = max(0.5, min(3.0, (gap - 60.0) / 100.0 / 0.31))   # review 18.12: cap 3 s (~0.9 m), stop 60 cm short (outdoor climb rate unknown)
+                                                events.append((round(t, 2), f"CLIMB two-stage: {gap:.0f} cm to go -> one burst {c['next_burst']:.1f} s"))
+                                            key_space["hit"] = True
                         more = key_space["hit"] or (a.auto_advance and c["used"] < 1.0)
                         if key_space.get("down"):                  # 8.12: D = a little lower (too high)
                             key_space["down"] = key_space["hit"] = False
-                            c.update(burst=0.4, t0=now, win=None, dir=-1)
+                            c.update(burst=0.25 if a.auto_height > 0 else 0.4, t0=now, win=None, dir=-1)
                         elif more and c["used"] + 0.1 < a.climb_max:
                             key_space["hit"] = False
-                            c.update(burst=min(0.5, a.climb_max - c["used"]), t0=now, win=None, dir=1)
+                            c.update(burst=min(c.pop("next_burst", 0.5), a.climb_max - c["used"]), t0=now, win=None, dir=1)
                         elif key_space.get("ok") or more or (a.auto_advance and left <= 0):
                             key_space["ok"] = False
                             c["done"] = True                   # 8.12: K = height confirmed (or the cap is reached); no timeout
                     h_est = 1.5 + a.climb_rate * used
                     auto["h_est"] = h_est
-                    if now - c.get("st_t", 0) > 0.4:           # 8.12: height from the 150/190 cm wall stickers (camera level)
+                    if now - c.get("st_t", 0) > 0.4 and not cam.get("down"):   # 8.12 stickers need a LEVEL camera (16.12: false 169/207 cm when down)
                         import sticker_height
                         c["st_t"] = now
                         c["st_h"] = sticker_height.height_cm(fr)[0]
                     if c.get("st_h") is not None:
                         c["st_last"] = c["st_h"]
                     hs = f"(stickers: ~{c['st_h']:.0f} cm)" if c.get("st_h") is not None else ""
+                    if c.get("ah_last") is not None:
+                        hs = f"(marker: {c['ah_last']:.0f} cm, target {a.auto_height:.0f})"
                     msg = (f"CLIMBING... {hs}" if c["win"] is None else
                            f"Too low: SPACE (higher).  Too high: D (lower).  Good height: K  {hs}")
                     if c.get("done"):
                         drone.stop()
                         key_space["hit"] = False
                         auto["climbed"] = True
+                        if c.get("ah_last") is not None:
+                            why = ("auto climb was OFF, height set by keys; last marker reading" if c.get("ah_off") else
+                                   "auto climb STUCK, flying at" if c.get("ah_stuck") else "reached")   # 19.12: old text said "done" even after keys
+                            events.append((round(t, 2), f"AUTO HEIGHT done ({why}): {c['ah_last']:.0f} cm (target {a.auto_height:.0f})"))
                         events.append((round(t, 2), f"CLIMB confirmed: {used:.1f} s at up stick {a.climb_stick}, "
                                                     f"stickers {('%.0f cm' % c['st_last']) if c.get('st_last') is not None else 'not seen'}"))
                         if real and not cam["down"]:
@@ -1088,6 +1367,10 @@ def main():
                             threading.Thread(target=_tilt_down2, daemon=True).start()
                             say(T_UNDER_SAY if a.above_tilt <= -80
                                 else "Camera tilting down. Hands off the phone.", beeps=0)
+                        if cam.get("ground") and not cam.get("ground_said"):   # 16.12: camera was set on the ground
+                            cam["ground_said"] = True
+                            if a.above_tilt <= -80:
+                                say(T_UNDER_SAY.replace("Camera going down. ", ""), beeps=0)
                         auto.update(phase="tilting", t=now)
                 elif ph == "handclimb":                    # nothing is sent: the pilot flies up with the phone
                     msg = (f"CLIMBING BY ITSELF {el:.0f} s - press SPACE when it is high enough "
@@ -1112,6 +1395,10 @@ def main():
                             threading.Thread(target=_tilt_down, daemon=True).start()
                             say(T_UNDER_SAY if a.above_tilt <= -80
                                 else "Camera tilting down. Hands off the phone.", beeps=0)
+                        if cam.get("ground") and not cam.get("ground_said"):   # 16.12: camera was set on the ground
+                            cam["ground_said"] = True
+                            if a.above_tilt <= -80:
+                                say(T_UNDER_SAY.replace("Camera going down. ", ""), beeps=0)
                         auto.update(phase="tilting", t=now)
                 elif ph == "tilting":                      # ~10 s: gimbal to the bottom stop, then up to a.above_tilt
                     msg = (T_UNDER if a.above_tilt <= -80
@@ -1137,23 +1424,23 @@ def main():
                                 drone.stop()
                                 threading.Thread(target=two_view_switch, args=("DOWN", t), daemon=True).start()
                             say(("Battery low. " if low_batt else "Test done. ") + ("Move out from under the drone. " if (looks_down() or tv_end is not None)
-                                else "Stay back. ") + "Landing in ten seconds.", alert=True)
-                            events.append((round(t, 2), "LANDING WARNING 10 s"))
+                                else "Stay back. ") + "Landing in three seconds.", alert=True)
+                            events.append((round(t, 2), f"LANDING WARNING {LAND_WARN_S:.0f} s"))
                             auto.update(phase="prelanding", t=now)
                 elif ph == "prelanding":                   # 8.12: the user knows WHEN it lands (and gets out from under it)
                     under = looks_down() and any(b[0] < W / 2 < b[2] and b[1] < H / 2 < b[3] for b in boxes)
                     # 8.12: camera looks down -> the picture CENTRE is the spot right below the drone; only that must be clear
-                    msg = (f"LANDING IN {max(0, 10 - el):.0f} s - MOVE OUT FROM UNDER THE DRONE" if el < 10 else
+                    msg = (f"LANDING IN {max(0, LAND_WARN_S - el):.0f} s - MOVE OUT FROM UNDER THE DRONE" if el < LAND_WARN_S else
                            "SOMEONE IS STILL UNDER THE DRONE - MOVE OUT (it waits)")
                     drone.stop()
-                    if el >= 10 and under and now - auto.get("under_said", 0) > 6:
+                    if el >= LAND_WARN_S and under and now - auto.get("under_said", 0) > 6:
                         auto["under_said"] = now
                         say("Someone is still under the drone. Move out.", alert=True)
-                    if el >= 10 and not under and looks_down() and not auto.get("descended"):
+                    if el >= LAND_WARN_S and not under and looks_down() and not auto.get("descended"):
                         events.append((round(t, 2), "DESCEND before landing (spot below clear)"))
                         say("Coming down.", beeps=0)
                         auto.update(phase="descend", t=now)
-                    elif el >= 10 and not under:
+                    elif el >= LAND_WARN_S and not under:
                         events.append((round(t, 2), "AUTO land"))
                         auto_bg(land_after_touch, "land")
                         say("Landing now. Stay back.", alert=True)
@@ -1175,7 +1462,7 @@ def main():
                     if auto["done"] and not auto.get("land_logged"):
                         auto["land_logged"] = True
                         events.append((round(t, 2), "LAND result: " + busy["txt"]))
-                text_lines(fr, [msg], H // 2, (0, 255, 0), 1.0)
+                text_lines(tcv, [msg], H // 2, (0, 255, 0), 1.0)
             if a.simple:                                       # ONE big line: what to do right now
                 show = disp
                 if box is not None:
@@ -1183,12 +1470,13 @@ def main():
                 big = (cue["text"] if running and cue["text"] else
                        (msg if auto["phase"] else (cue["text"] or f"{name}: press SPACE to start")))
                 lines = wrap(big, 34)[:3]
-                cv2.rectangle(show, (0, 0), (W, 24 + 52 * len(lines)), (0, 0, 0), -1)
+                big_p = np.zeros((40 + 52 * len(lines) + 40, W, 3), np.uint8)   # 16.12: the big line ABOVE the picture
                 for i, l in enumerate(lines):
-                    cv2.putText(show, l, (15, 56 + 52 * i), cv2.FONT_HERSHEY_SIMPLEX, 1.35, (0, 255, 255), 3)
-                cv2.putText(show, "Esc = STOP (hover)", (15, H - 20), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 255), 2)
+                    cv2.putText(big_p, l, (15, 46 + 52 * i), cv2.FONT_HERSHEY_SIMPLEX, 1.35, (0, 255, 255), 3)
+                cv2.putText(big_p, "Esc = STOP (hover)", (15, big_p.shape[0] - 14), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 255), 2)
+                show = np.vstack([big_p, show])
             else:
-                show = fr
+                show = F.with_panel(fr, tcv)
             cv2.imshow("SESSION - SPACE = next step, Esc = end, T = take off, L = land", show)
             key = cv2.waitKey(1) & 0xFF
             if key == 255 and os.name == "nt":             # 10.12: keys typed in the BLACK console window work too
@@ -1238,6 +1526,20 @@ def main():
             writer.release()
         if rwriter is not None:
             rwriter.release()
+        if hcurve:                                     # 16.12: height curve of the climb (marker height every frame)
+            hpath = cpath.with_name(cpath.stem + "_height_curve.csv")
+            with open(hpath, "w", newline="") as f:
+                csv.writer(f).writerows([["time_s", "phase", "marker_height_cm"], *hcurve])
+            try:
+                import height_curve
+                height_curve.analyse(hpath)
+            except Exception as e:
+                print("  height curve analysis failed:", e)
+        if cam.get("mr") is not None and cam["mr"].rows:          # 20.12 M07: every mission tick -> replayable and scorable later
+            mpath = cpath.with_name(cpath.stem + "_mission.csv")
+            with open(mpath, "w", newline="") as f:
+                csv.writer(f).writerows([cam["mr"].HEADER, *cam["mr"].rows])
+            print(f"  mission log: {mpath} ({len(cam['mr'].rows)} ticks, marker seen in {cam['mr'].n_marker}/{cam['mr'].n_frames} pictures)")
         with open(cpath, "w", newline="") as f:
             w = csv.writer(f)
             w.writerow(["time_s", "step", "running", "state", "user_id", "x1", "y1", "x2", "y2", "yaw", "forward", "side",

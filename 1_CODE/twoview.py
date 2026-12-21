@@ -22,10 +22,10 @@ During the drag the drone holds still (sticks at zero; one finger on the phone a
 
 FRONT, DOWN = "FRONT", "DOWN"
 FRONT_DEG, DOWN_DEG = -60.0, -90.0
-LOW_EDGE = 0.70        # FRONT: user centre below this share of the picture height (and box at the bottom edge) = close
-BOTTOM_TOUCH = 0.95    # FRONT: box bottom at/below this = feet at the edge
+LOW_EDGE = 0.62        # FRONT: user centre below this share of the picture height (and box at the bottom edge) = close
+BOTTOM_TOUCH = 0.90    # FRONT: box bottom at/below this = feet at the edge
 HIGH_EDGE = 0.20       # DOWN: user centre above this = walking ahead out of the top
-LOST_LOW, LOST_HIGH = 0.70, 0.30   # last seen centre for the "lost at the edge" rule
+LOST_LOW, LOST_HIGH = 0.62, 0.30   # last seen centre for the "lost at the edge" rule
 PERSIST_S = 0.4
 COOLDOWN_S = 3.0
 LOST_WINDOW_S = 2.0
@@ -58,6 +58,7 @@ class TwoView:
         self.creep_dir = 0
         self.seen_in_view = True       # 13.12: seen at least once since the last switch?
         self.seen_t = None             # last FOLLOWING frame in this view (DOWN-empty rule)
+        self.hold_until = -1e9         # 19.12: 'behind' creep running -> no 'empty' flip before this time
 
     @property
     def deg(self):
@@ -107,7 +108,13 @@ class TwoView:
             if self.view == DOWN and self.last_seen[1] <= LOST_HIGH:
                 self.why = "vanished"
                 return FRONT                # vanished at the top = walked ahead
-        if (self.view == DOWN and now - self.last_switch >= DOWN_EMPTY_S
+            if self.view == DOWN and self.last_seen[1] >= LOST_LOW and self.find_from is None:
+                self.find_from = now - FIND_S   # 19.12 test 7 run 2: she walked BACK out of the bottom of the DOWN view and
+                self.creep_dir = -1             # FRONT (-60) cannot see behind -> stay DOWN, creep back now (no switch)
+                self.hold_until = now + CREEP_S + 1.0   # and wait for the creep before the 'empty' rule may flip to FRONT
+                self.why = "behind"
+                return None
+        if (self.view == DOWN and now - self.last_switch >= DOWN_EMPTY_S and now >= self.hold_until
                 and (self.seen_t is None or now - self.seen_t >= DOWN_EMPTY_S)):
             self.why = "empty"
             return FRONT                    # nobody under me -> look forward again (no creep: we do not know where he went)

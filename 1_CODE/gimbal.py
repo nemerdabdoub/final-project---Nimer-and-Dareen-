@@ -74,12 +74,17 @@ def tilt_by(deg, ms=1500, max_drag=None):
         px -= step
 
 
-def tilt_to(deg):
-    """absolute: to the -90 stop first, then up to deg"""
+def tilt_to(deg, fast=False):
+    """absolute: to the -90 stop first, then up to deg.
+    19.12 late FAST (Dareen: the start took ~14 s): 4 quick drags down (4 x 25 = 100 deg: enough from any start angle up to
+    +10 deg - the Neo starts at 0 or where the last flight left it, -60 / -90) at 0.5 s each, and the way up at 0.6 s per drag.
+    ~5 s instead of ~14 s. NOT yet checked on the drone: table test first (python gimbal.py to -60 --fast, read the angle)."""
     deg = max(MIN_DEG, min(MAX_DEG, deg))
-    for _ in range(5):                    # 5 x 25 deg > 140 deg = surely at the bottom stop
-        _drag(MAX_DRAG)
-    tilt_by(deg - MIN_DEG)
+    t0 = time.time()
+    for _ in range(4 if fast else 5):     # 5 x 25 deg > 140 deg = surely at the bottom stop
+        _drag(MAX_DRAG, 500 if fast else 1500)
+    tilt_by(deg - MIN_DEG, ms=600 if fast else 1500)
+    return time.time() - t0
 
 
 if __name__ == "__main__":
@@ -87,7 +92,7 @@ if __name__ == "__main__":
     if not a:
         sys.exit(__doc__)
     if a[0] == "to":
-        tilt_to(float(a[1]))
+        print(f"took {tilt_to(float(a[1]), fast='--fast' in a):.1f} s - now READ the angle on the DJI Fly scale (drag the handle 1 px)")
     elif a[0] == "by":
         tilt_by(float(a[1]))
     elif a[0] == "level":

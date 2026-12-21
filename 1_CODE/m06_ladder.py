@@ -35,7 +35,8 @@ QUIET_S = 1.0
 def frame_size(csv_path):
     try:
         import cv2
-        for v in (csv_path.with_suffix(".mp4"), csv_path.with_name(csv_path.stem + "_raw.mp4")):
+        csv_path = Path(csv_path)          # 18.12 FIX: the CLEAN video first - the annotated .mp4 has an info strip (1080x908 vs 608)
+        for v in (csv_path.with_name(csv_path.stem + "_raw.mp4"), csv_path.with_suffix(".mp4")):
             if v.exists():
                 cap = cv2.VideoCapture(str(v))
                 w, h = int(cap.get(3)), int(cap.get(4))
@@ -94,6 +95,61 @@ def stand(rows, W, H, name="STAND TEST"):
     return out
 
 
+def steps_above(rows, events, W, H, name="STEP ABOVE", dead=0.08):
+    """18.12 FIX: from above the drone moves on TWO axes (forward/back + sideways). The old steps() looked only at the
+    sideways offset x and called the drone 'quiet' without checking the SIDE stick -> 'away' steps (forward axis) were never
+    scored for overshoot and could count as settled while the drone still slid sideways.
+    Offsets here: ex = x_centre/W - 0.5, ey = y_centre/H - 0.5 (same units as the controller, dead band 0.08).
+      settle    = beep -> first moment ALL sticks are 0 AND |ex|,|ey| <= dead, held for QUIET_S
+      overshoot = on the axis that moved first: largest offset on the OTHER side, as % of the first offset seen
+      centred   = % of frames with the user inside the dead band on both axes (= 'did it centre me')"""
+    run = [r for r in rows if r["step"] == name and r["running"]]
+    if not run:
+        return None
+    t0, t1 = run[0]["t"], run[-1]["t"]
+    beeps = [t for t, e in events if t0 - 0.5 <= t <= t1 and e.startswith(("SAY ", "ALERT ")) and "step" in e.lower()
+             and "Step test" not in e]
+    out = []
+    for i, tb in enumerate(beeps):
+        tn = beeps[i + 1] if i + 1 < len(beeps) else t1
+        seg = [r for r in run if tb <= r["t"] < tn]
+        off = [(((r["box"][0] + r["box"][2]) / 2) / W - 0.5, ((r["box"][1] + r["box"][3]) / 2) / H - 0.5) if r["box"] else None
+               for r in seg]
+        over, axis, peak = 0.0, None, 0.0
+        for o in off:                                  # the axis that leaves the dead band first = the step direction
+            if o is not None and max(abs(o[0]), abs(o[1])) > dead:
+                axis = 0 if abs(o[0]) >= abs(o[1]) else 1
+                break
+        if axis is not None:
+            vals = [o[axis] for o in off if o is not None]
+            k0 = next(k for k, v in enumerate(vals) if abs(v) > dead)
+            sg = 1.0 if vals[k0] > 0 else -1.0
+            peak = max(v * sg for v in vals[k0:])
+            back = max([0.0] + [-v * sg for v in vals[k0:]])
+            over = back / peak if peak > 0 else 0.0
+        settle, quiet_since = None, None
+        moved = False                                  # 18.12: count 'quiet' only AFTER the step pushed her out of the centre
+        for r, o in zip(seg, off):                     # (else a beep before she moved scored as 'settled in 0.01 s')
+            if o is not None and max(abs(o[0]), abs(o[1])) > dead:
+                moved = True
+            if not moved:
+                continue
+            quiet = (abs(r["yaw"]) < 1e-6 and abs(r["fwd"]) < 1e-6 and abs(r.get("side", 0)) < 1e-6
+                     and o is not None and abs(o[0]) <= dead and abs(o[1]) <= dead)
+            if quiet:
+                quiet_since = r["t"] if quiet_since is None else quiet_since
+                if r["t"] - quiet_since >= QUIET_S:
+                    settle = round(quiet_since - tb, 2)
+                    break
+            else:
+                quiet_since = None
+        held = sum(1 for r in seg if r["state"] == "FOLLOWING")
+        cen = sum(1 for o in off if o is not None and abs(o[0]) <= dead and abs(o[1]) <= dead)
+        out.append(dict(n=i + 1, settle=settle, overshoot=round(100 * over, 1), following=round(100 * held / max(1, len(seg)), 1),
+                        centred=round(100 * cen / max(1, len(seg)), 1), axis="-" if axis is None else "side" if axis == 0 else "fwd"))
+    return out
+
+
 def steps(rows, events, W, name="STEP TEST"):
     run = [r for r in rows if r["step"] == name and r["running"]]
     if not run:
@@ -142,12 +198,12 @@ def main():
                       f"| {s['seconds']} | {s['following']} | {s['busy']} | {s.get('drift_x', '-')} | {s.get('drift_y', '-')} | {s.get('size', '-')} | {s.get('turban_seen', '-')} |",
                       "", "Pass (first targets): following >= 95 %, sticks busy <= 10 %, drift x <= 5 %. Turban seen % = share of "
                       "following frames with turban score >= 0.5 (flight test of the indoor colour fix).", ""]
-        st = steps(rows, events, W, tn)
+        st = steps_above(rows, events, W, H, tn) if tn == "STEP ABOVE" else steps(rows, events, W, tn)
         if st:
             found = True
             ok = [x["settle"] for x in st if x["settle"] is not None]
-            lines += [f"## STEP - {label} (one step, stand still)", "", "| step | settle time s | overshoot % | following % |", "|---|---|---|---|"]
-            lines += [f"| {x['n']} | {x['settle'] if x['settle'] is not None else 'not settled'} | {x['overshoot']} | {x['following']} |" for x in st]
+            lines += [f"## STEP - {label} (one step, stand still)", "", "| step | axis | settle time s | overshoot % | following % | centred % |", "|---|---|---|---|---|---|"]
+            lines += [f"| {x['n']} | {x.get('axis', 'side')} | {x['settle'] if x['settle'] is not None else 'not settled'} | {x['overshoot']} | {x['following']} | {x.get('centred', '-')} |" for x in st]
             lines += ["", f"Settled {len(ok)}/{len(st)} steps; median settle {np.median(ok):.2f} s." if ok else f"Settled 0/{len(st)} steps.",
                       "Pass (first targets): all steps settle, median <= 3 s, overshoot <= 15 %.", ""]
     hold = [e for _t, e in events if e.startswith("HOLD DISTANCE")]
@@ -176,7 +232,7 @@ def main():
               f"- climb: {climb or '-'}", f"- camera: {cam or '-'}", f"- alerts: {'; '.join(alerts) or 'none'}", ""]
     # one line per run in the day table (both ladder kinds)
     sa = stand(rows, W, H, "STAND ABOVE") or stand(rows, W, H, "STAND TEST") or {}
-    sp = steps(rows, events, W, "STEP ABOVE") or steps(rows, events, W, "STEP TEST") or []
+    sp = steps_above(rows, events, W, H, "STEP ABOVE") or steps(rows, events, W, "STEP TEST") or []
     ok = [x["settle"] for x in sp if x["settle"] is not None]
     OUT.mkdir(parents=True, exist_ok=True)
     day = OUT / f"day_{p.stem.split('_')[1]}.md"

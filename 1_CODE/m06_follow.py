@@ -57,6 +57,7 @@ MAX_NO_TURBAN = 10.0    # s of tracking without seeing the turban -> UNSURE (nee
 # appears where she was (centre within RELOCK_DIST of her last box width, similar height) -> it is her, take the new ID.
 # A stranger who was already tracked nearby is never taken this way (not a new ID).
 RELOCK_S = 1.0
+ALIAS_S = 3.0           # 19.12 review: an old number of hers is trusted only within 3 s of last seeing her (then turban re-confirm)
 VETO_SCORE = 0.25      # 11.12 SCORE VETO: locked box looks unlike her (smoothed turban+clothes score < 0.25) ...
 VETO_S = 1.0           # ... for 1 s with no turban seen -> drop the lock (10.12 135835: tracker number moved to a bystander, 5 s)
 RELOCK_DIST = 0.75
@@ -142,6 +143,15 @@ class Follower:
         self.first_seen = {}                            # track ID -> time it first appeared
         self.last_box = None                            # user's last box (for re-lock by position)
         self.aliases = set()                            # all tracker numbers she has had since the last real switch
+        self.alone_relock = True                        # 19.12: LOST + alone -> new number needs only START_FRAMES
+
+    def _near(self, b):
+        """19.12: is box b where the user just was? (centre within RELOCK_DIST of her last box width)"""
+        if self.last_box is None:
+            return True
+        lx, ly = (self.last_box[0] + self.last_box[2]) / 2, (self.last_box[1] + self.last_box[3]) / 2
+        lw = max(1, self.last_box[2] - self.last_box[0], self.last_box[3] - self.last_box[1])   # review: max(w, h)
+        return np.hypot((b[0] + b[2]) / 2 - lx, (b[1] + b[3]) / 2 - ly) / lw <= RELOCK_DIST
 
     def _relock(self, t, boxes, ids):
         """fix A: our ID is gone; a NEW ID where she just was = the same person with a new tracker number"""
@@ -182,6 +192,11 @@ class Follower:
                 ok = self.cand_n >= START_FRAMES
             elif not self.guarded:
                 ok = self.cand_n >= SWITCH_FRAMES
+            elif (self.alone_relock and self.user_id not in ids and all(i == turban_id for i in ids if i is not None)
+                  and self.last_seen is not None and t - self.last_seen >= LOST_AFTER):
+                # 19.12 FIX (H7 162817: numbers 17 -> 21 -> 29 while the code waited for her vanished number 1): when she is
+                # LOST and the turban box is the ONLY person in view, use the first-lock rule (2 frames), not the 1 s switch.
+                ok = self.cand_n >= START_FRAMES
             else:
                 mine_visible = self.user_id in ids
                 mine, theirs = self.ema.get(self.user_id, 0.0), self.ema.get(turban_id, 0.0)
@@ -197,9 +212,14 @@ class Follower:
         else:
             self.cand, self.cand_n, self.cand_since = None, 0, None
         if self.user_id is not None and self.user_id not in ids:
-            back = [tid for tid in ids if tid in self.aliases]     # one of her earlier numbers came back (tracker flicker)
+            # 19.12 FIX (outdoor video, ~7 m): a passer-by had once got one of her numbers -> every time her own track
+            # blinked, the code jumped to the passer (USER 0.00) and back, 5 times in 2 s. An old number now counts
+            # only if that box is where she just was (same distance rule as the re-lock).
+            fresh = self.last_seen is not None and self.last_box is not None and 0 <= t - self.last_seen <= ALIAS_S    # review: old alias only shortly after
+            back = [(tid, b) for tid, b in zip(ids, boxes) if tid in self.aliases and fresh and self._near(b)]
             if self.relock and back:
-                self.user_id = back[0]
+                lx, ly = (self.last_box[0] + self.last_box[2]) / 2, (self.last_box[1] + self.last_box[3]) / 2
+                self.user_id = min(back, key=lambda c: np.hypot((c[1][0] + c[1][2]) / 2 - lx, (c[1][1] + c[1][3]) / 2 - ly))[0]
             else:
                 new = self._relock(t, boxes, ids)
                 if new is not None:
@@ -386,8 +406,33 @@ class Controller:
         return round(self.yaw, 3), round(self.fwd, 3)
 
 
-def draw(fr, boxes, ids, box, state, uid, yaw, fwd, fps, head, scores):
-    """Box tags show the USER SCORE (is this our user? 0..1), not YOLO's detection confidence."""
+PANEL_H = 300   # 16.12 (Dareen): all text goes in a black strip ABOVE the picture (it hid the picture before)
+
+
+def with_panel(img, txt, ph=PANEL_H):
+    """16.12: txt = black canvas (same size as img) with the text lines drawn at their usual places. The rows that hold
+    text are packed one under the other into a strip of fixed height ph and put ABOVE the picture (nothing covers it)."""
+    rows = np.where((txt.max(axis=2) > 0).any(axis=1))[0]
+    panel = np.zeros((ph, img.shape[1], 3), np.uint8)
+    if len(rows):
+        bands, s0, pr = [], rows[0], rows[0]
+        for r in rows[1:]:
+            if r > pr + 1:
+                bands.append((s0, pr))
+                s0 = r
+            pr = r
+        bands.append((s0, pr))
+        strip = np.vstack([np.vstack([txt[max(0, a0 - 3):b0 + 4], np.zeros((3, txt.shape[1], 3), np.uint8)]) for a0, b0 in bands])
+        if strip.shape[0] > ph:                      # too many lines: shrink the strip to fit (still readable)
+            k = ph / strip.shape[0]
+            strip = cv2.resize(strip, (max(1, int(strip.shape[1] * k)), ph), interpolation=cv2.INTER_AREA)
+        panel[:strip.shape[0], :strip.shape[1]] = strip
+    return np.vstack([panel, img])
+
+
+def draw(fr, boxes, ids, box, state, uid, yaw, fwd, fps, head, scores, txt=None):
+    """Box tags show the USER SCORE (is this our user? 0..1), not YOLO's detection confidence.
+    16.12: txt = a black canvas -> the header/status text goes there (with_panel puts it above the picture)."""
     col = {"FOLLOWING": (0, 220, 0), "UNSURE": (0, 200, 255), "LOST": (0, 0, 255), "LOW_BATTERY": (0, 0, 255), "VIDEO_FROZEN": (0, 0, 255)}[state]
     for b, tid, sc in zip(boxes, ids, scores):
         if b != box:
@@ -397,15 +442,16 @@ def draw(fr, boxes, ids, box, state, uid, yaw, fwd, fps, head, scores):
         sc = scores[boxes.index(box)]
         cv2.rectangle(fr, tuple(box[:2]), tuple(box[2:]), col, 3)
         m05.label_box(fr, f"USER {sc:.2f} (id {uid})", box[0], box[1], col, 0.75)
-    cv2.putText(fr, "tag number = user score (0 = not the user, 1 = surely the user)", (10, 60),
+    tt = fr if txt is None else txt
+    cv2.putText(tt, "tag number = user score (0 = not the user, 1 = surely the user)", (10, 60),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
     H = fr.shape[0]
-    cv2.putText(fr, head, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
+    cv2.putText(tt, head, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
     if state == "VIDEO_FROZEN":
-        cv2.putText(fr, "VIDEO FROZEN - HOVERING", (40, fr.shape[0] // 2), cv2.FONT_HERSHEY_SIMPLEX, 1.6, (0, 0, 255), 4)
+        cv2.putText(tt, "VIDEO FROZEN - HOVERING", (40, fr.shape[0] // 2), cv2.FONT_HERSHEY_SIMPLEX, 1.6, (0, 0, 255), 4)
     if state == "LOW_BATTERY":
-        cv2.putText(fr, "DRONE BATTERY LOW - LAND NOW", (40, fr.shape[0] // 2), cv2.FONT_HERSHEY_SIMPLEX, 1.6, (0, 0, 255), 4)
-    cv2.putText(fr, f"{state}   yaw {yaw:+.2f}  fwd {fwd:+.2f}   {fps:4.1f} FPS", (10, H - 20),
+        cv2.putText(tt, "DRONE BATTERY LOW - LAND NOW", (40, fr.shape[0] // 2), cv2.FONT_HERSHEY_SIMPLEX, 1.6, (0, 0, 255), 4)
+    cv2.putText(tt, f"{state}   yaw {yaw:+.2f}  fwd {fwd:+.2f}   {fps:4.1f} FPS", (10, H - 20),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.9, col, 2)
 
 
@@ -577,11 +623,12 @@ def main():
             tag = head + ("" if not a.colour else ("  + colour (enrolled)" if template is not None else
                                                    "  + colour: NOT enrolled - user alone in view, press E"))
             raw = None if a.no_raw else fr.copy()               # CLEAN frame (no boxes/text) saved next to the annotated video
-            draw(fr, boxes, ids, box, state, fol.user_id, yaw, fwd, fps, tag, scores)
+            txt = np.zeros_like(fr)                             # 16.12: text strip above the picture
+            draw(fr, boxes, ids, box, state, fol.user_id, yaw, fwd, fps, tag, scores, txt=txt)
             if a.seconds:                                       # big countdown so everyone sees when the test ends
                 left = max(0, a.seconds - t)
-                cv2.putText(fr, f"{left:4.0f} s left", (fr.shape[1] - 330, 110), cv2.FONT_HERSHEY_SIMPLEX, 1.6, (0, 0, 0), 8)
-                cv2.putText(fr, f"{left:4.0f} s left", (fr.shape[1] - 330, 110), cv2.FONT_HERSHEY_SIMPLEX, 1.6, (0, 255, 255), 3)
+                cv2.putText(txt, f"{left:4.0f} s left", (fr.shape[1] - 330, 110), cv2.FONT_HERSHEY_SIMPLEX, 1.6, (0, 255, 255), 3)
+            fr = with_panel(fr, txt)
             if writer is not None and (W, H) != wsize:   # picture size changed (e.g. DJI Fly view switched): new file part
                 writer.release()
                 if rwriter is not None:
@@ -590,7 +637,7 @@ def main():
             if writer is None:
                 wsize = (W, H)
                 writer = cv2.VideoWriter(str(OUT / f"{name}_follow{'' if part == 0 else f'_part{part}'}.mp4"), cv2.VideoWriter_fourcc(*"mp4v"),
-                                         vfps if cap is not None else 15, (W, H))
+                                         vfps if cap is not None else 15, (fr.shape[1], fr.shape[0]))   # 16.12: picture + text strip
                 if raw is not None:
                     rwriter = cv2.VideoWriter(str(OUT / f"{name}_raw{'' if part == 0 else f'_part{part}'}.mp4"), cv2.VideoWriter_fourcc(*"mp4v"),
                                               vfps if cap is not None else 15, (W, H))

@@ -213,7 +213,8 @@ class Drone:
             if not (22 <= g <= 60 and abs(b - r) < 12):
                 return False
         # the big circle is GREY (~140; white only where the finger dot is) -> a spot in its lower half, inside both circles
-        return self._patch(frame, 1195, 480) >= 110 and not self._dimmed(frame)
+        # 16.12 FLIGHT: the LAND box circle is darker (~82) than the Take Off circle (~140); box itself ~38 -> threshold 60
+        return self._patch(frame, 1195, 480) >= 60 and not self._dimmed(frame)
 
     def landed_screen(self, frame=None):
         """after a landing: portrait = the Take Off circle is back; full screen = the stick arrows are gone (the dark-light
@@ -416,9 +417,11 @@ class Drone:
         self.stop()
         self.auto_layout()
         s = self._neo._settings
-        self._hold(int(s["LAND_X"]), int(s["LAND_Y"]), 0.3)                       # step 1: short tap
-        readable, seen = True, False
-        t_end = time.time() + 3.0
+        already = self.land_confirm_visible()                                     # 17.12: the Land screen was ALREADY open
+        if not already:                                                           # (a touch opened it in flight) -> a tap
+            self._hold(int(s["LAND_X"]), int(s["LAND_Y"]), 0.3)                   # would CLOSE it again -> go straight to hold
+        readable, seen = True, bool(already)
+        t_end = time.time() + (0.0 if already else 3.0)
         while time.time() < t_end:
             time.sleep(0.3)
             c = self.land_confirm_visible()
